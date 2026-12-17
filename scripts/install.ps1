@@ -1,21 +1,111 @@
-﻿param([switch]$Release,[string]$Profile='research')
-$ErrorActionPreference='Stop'
+﻿param(
+  [switch]$Release,
+  [switch]$DebugBuild,
+  [string]$InstallDir = (Join-Path $env:USERPROFILE '.aph'),
+  [switch]$NoPath,
+  [string]$Profile = 'research'
+)
+
+$ErrorActionPreference = 'Stop'
 $rootDir = Split-Path -Parent $PSScriptRoot
+$useRelease = if ($DebugBuild) { $false } else { $true }
+if ($Release) { $useRelease = $true }
+
 Write-Host "正在编译 Agent Privacy Hooks (APH) / Building APH Rust workspace..."
 Push-Location $rootDir
 try {
-  if ($Release) {
+  if ($useRelease) {
     cargo build --release --workspace
-    $binPath = Join-Path $rootDir 'target\release\aph.exe'
+    if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed ($LASTEXITCODE)" }
+    $builtBin = Join-Path $rootDir 'target\release\aph.exe'
   } else {
     cargo build --workspace
-    $binPath = Join-Path $rootDir 'target\debug\aph.exe'
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
+    $builtBin = Join-Path $rootDir 'target\debug\aph.exe'
   }
-  Write-Host "编译完成 / Build succeeded: $binPath"
-  & $binPath doctor
-  Write-Host ""
-  Write-Host "说明：本安装脚本默认不自动改写现有的 ~/.claude/hooks/。请参考 adapters/ 下示例接入对应客户端。"
-  Write-Host "Note: Live ~/.claude/hooks/ scripts are left untouched. Wire your client using adapters/."
+
+  $binDir = Join-Path $InstallDir 'bin'
+  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+
+  $targetBin = Join-Path $binDir 'aph.exe'
+  Copy-Item -Path $builtBin -Destination $targetBin -Force
+
+  # Sync runtime assets without touching audit.jsonl, state.toml, or ~/.claude/hooks/
+  foreach ($dirName in @('policies', 'rules', 'hooks', 'adapters')) {
+    $src = Join-Path $rootDir $dirName
+    $dst = Join-Path $InstallDir $dirName
+    if (Test-Path $src) {
+      if (Test-Path $dst) {
+        Remove-Item -Path $dst -Recurse -Force
+      }
+      Copy-Item -Path $src -Destination $dst -Recurse -Force
+    }
+  }
+
+  # Initialize default state.toml only if it does not already exist
+  $stateFile = Join-Path $InstallDir 'state.toml'
+  $profileFile = Join-Path $InstallDir "policies\$Profile.toml"
+  if ((-not (Test-Path $stateFile)) -and (Test-Path $profileFile)) {
+    Set-Content -Path $stateFile -Value "[general]`nactive_profile = `"$Profile`"`n" -Encoding UTF8
+  }
+
+  if (-not $NoPath) {
+    $normBin = $binDir.TrimEnd('\', '/')
+    $userPathRaw = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $parts = @()
+    if ($userPathRaw) {
+      $parts = $userPathRaw -split ';' | Where-Object { $_ -and $_.Trim() -ne '' }
+    }
+    $deduped = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+    $alreadyInUserPath = $false
+    foreach ($entry in $parts) {
+      $trimmed = $entry.Trim()
+      $norm = $trimmed.TrimEnd('\', '/').ToLowerInvariant()
+      if ($norm -and (-not $seen.ContainsKey($norm))) {
+        $seen[$norm] = $true
+        $deduped.Add($trimmed)
+        if ($norm -eq $normBin.ToLowerInvariant()) {
+          $alreadyInUserPath = $true
+        }
+      }
+    }
+    if (-not $alreadyInUserPath) {
+      $deduped.Add($binDir)
+      $newUserPath = ($deduped -join ';')
+      [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+      Write-Host "已将 APH 加入用户 PATH / Added to User PATH: $binDir"
+    } else {
+      Write-Host "用户 PATH 已包含 APH / User PATH already contains: $binDir"
+    }
+
+    $currentParts = ($env:Path -split ';') | Where-Object { $_ -and $_.Trim() -ne '' }
+    $inSession = $currentParts | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $normBin.ToLowerInvariant() }
+    if (-not $inSession) {
+      $env:Path = "$binDir;$env:Path"
+    }
+  }
 } finally {
   Pop-Location
 }
+
+Write-Host ""
+Write-Host "正在仓库外目录验证全局命令 / Verifying installed aph from $env:USERPROFILE..."
+Push-Location $env:USERPROFILE
+try {
+  & $targetBin doctor
+  if ($LASTEXITCODE -ne 0) { throw "aph doctor failed ($LASTEXITCODE)" }
+  Write-Host ""
+  & $targetBin verify
+  if ($LASTEXITCODE -ne 0) { throw "aph verify failed ($LASTEXITCODE)" }
+} finally {
+  Pop-Location
+}
+
+Write-Host ""
+Write-Host "安装完成 / Installation complete: $targetBin"
+Write-Host "现在起，新开任意 PowerShell、CMD 或 Git Bash 终端都可以随处直接运行 aph（例如 aph doctor、aph status、aph session --agent all）。"
+Write-Host "Any new PowerShell, CMD, or Git Bash terminal can now run aph from any directory."
+Write-Host "说明：原有的 ~/.claude/hooks/ 脚本保持未改动；请参考 $InstallDir\adapters\ 按需接入各客户端。"
+Write-Host "Note: Existing ~/.claude/hooks/ scripts remain untouched. Wire agents via $InstallDir\adapters\."

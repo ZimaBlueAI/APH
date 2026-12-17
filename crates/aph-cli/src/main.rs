@@ -105,20 +105,54 @@ fn active_profile_name() -> String {
     "research".to_string()
 }
 
-fn project_root_guess() -> PathBuf {
-    if let Ok(cwd) = env::current_dir() {
-        if cwd.join("policies").is_dir() && cwd.join("hooks").is_dir() {
-            return cwd;
+fn resolve_project_root(
+    env_home: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+    exe: Option<PathBuf>,
+    state_dir: PathBuf,
+) -> PathBuf {
+    if let Some(home) = env_home {
+        if home.join("policies").is_dir() {
+            return home;
         }
     }
-    if let Ok(exe) = env::current_exe() {
-        if let Some(p) = exe.parent().and_then(|x| x.parent()).and_then(|x| x.parent()) {
-            if p.join("policies").is_dir() {
-                return p.to_path_buf();
+    if let Some(dir) = cwd {
+        if dir.join("policies").is_dir() && dir.join("hooks").is_dir() {
+            return dir;
+        }
+    }
+    if let Some(exe_path) = exe {
+        if let Some(prefix) = exe_path.parent().and_then(|x| x.parent()) {
+            if prefix.join("policies").is_dir() {
+                return prefix.to_path_buf();
+            }
+        }
+        if let Some(repo_root) = exe_path
+            .parent()
+            .and_then(|x| x.parent())
+            .and_then(|x| x.parent())
+        {
+            if repo_root.join("policies").is_dir() {
+                return repo_root.to_path_buf();
             }
         }
     }
+    if state_dir.join("policies").is_dir() {
+        return state_dir;
+    }
     PathBuf::from(".")
+}
+
+fn project_root_guess() -> PathBuf {
+    let env_home = env::var_os("APH_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    resolve_project_root(
+        env_home,
+        env::current_dir().ok(),
+        env::current_exe().ok(),
+        aph_state_dir(),
+    )
 }
 
 fn load_active_policy(explicit: Option<&PathBuf>) -> Result<PolicyConfig, String> {
@@ -148,8 +182,15 @@ fn cmd_doctor() {
     let agy_ok = home.join(".gemini").join("antigravity").exists();
     let profile = active_profile_name();
 
+    let bin_path = env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let install_home = project_root_guess();
+
     println!("APH Doctor / 安全门禁环境体检 (ZimaBlueAI · APH v0.1)");
     println!("  Engine       : Pure Safe Rust (#![forbid(unsafe_code)], zero external crates)");
+    println!("  BinaryPath   : {bin_path}");
+    println!("  InstallHome  : {}", install_home.display());
     println!("  ActivePolicy : {profile}");
     println!("  AuditLog     : {}", default_audit_log_path().display());
     println!(
@@ -643,4 +684,56 @@ fn fail_closed(agent: AgentKind, rule_id: &str, msg: &str) -> ! {
     };
     println!("{}", dec.format_for_agent(agent));
     process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_project_root;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(1);
+        let dir = std::env::temp_dir().join(format!("aph_cli_{label}_{}_{}", std::process::id(), nanos));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        dir
+    }
+
+    #[test]
+    fn resolves_installed_prefix_and_symlink_state_fallback_from_unrelated_cwd() {
+        let sandbox = make_temp_dir("root_resolve");
+        let unrelated_cwd = sandbox.join("random_project");
+        let installed_home = sandbox.join("installed_aph");
+        let symlink_dir = sandbox.join("local_bin");
+        fs::create_dir_all(&unrelated_cwd).unwrap();
+        fs::create_dir_all(installed_home.join("bin")).unwrap();
+        fs::create_dir_all(installed_home.join("policies")).unwrap();
+        fs::create_dir_all(&symlink_dir).unwrap();
+
+        let installed_exe = installed_home.join("bin").join("aph");
+        let resolved_installed = resolve_project_root(
+            None,
+            Some(unrelated_cwd.clone()),
+            Some(installed_exe),
+            sandbox.join("unused_state"),
+        );
+        assert_eq!(resolved_installed, installed_home);
+
+        // When invoked via a symlink (e.g. ~/.local/bin/aph), fall back to state_dir (~/.aph)
+        let symlink_exe = symlink_dir.join("aph");
+        let resolved_state = resolve_project_root(
+            None,
+            Some(unrelated_cwd),
+            Some(symlink_exe),
+            installed_home.clone(),
+        );
+        assert_eq!(resolved_state, installed_home);
+
+        let _ = fs::remove_dir_all(&sandbox);
+    }
 }

@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $rootDir = Split-Path -Parent $PSScriptRoot
 $candidates = @(
   $env:APH_BIN,
+  (Join-Path $rootDir 'bin\aph.exe'),
   (Join-Path $rootDir 'target\release\aph.exe'),
   (Join-Path $rootDir 'target\debug\aph.exe')
 ) | Where-Object { $_ -and (Test-Path $_) }

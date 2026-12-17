@@ -57,6 +57,45 @@ APH 是运行在本机的 AI 编程智能体执行门禁：在 Claude Code、Cod
 | Session Guard | P1 | 后台会话与 Goal 续跑只读巡检（`aph session`，三端） |
 | Content DLP | P2 | 工具输出中的密钥脱敏（`aph sanitize`） |
 
+## 全局安装与随处使用（Windows / macOS / Linux）
+
+一键编译安装为全局命令：二进制落盘在 `~/.aph/bin/aph`（Windows 为 `%USERPROFILE%\.aph\bin\aph.exe`），同步 `policies/`、`rules/`、`hooks/`、`adapters/` 到 `~/.aph/`，并自动加入用户 `PATH`。安装后在**任意目录**新开终端均可直接执行 `aph`（不会修改已有的 `~/.claude/hooks/`、`audit.jsonl` 或 `state.toml`）：
+
+- **Windows (PowerShell)**：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+  安装器默认编译 `--release`，写入 `%USERPROFILE%\.aph\bin\aph.exe` 并自动将 `%USERPROFILE%\.aph\bin` 加入用户环境变量 `PATH`；新开任意 PowerShell、CMD 或 Git Bash 即可随处执行：
+
+```powershell
+aph doctor
+aph verify
+aph status
+aph session --agent all
+```
+
+- **macOS / Linux (zsh / bash)**：
+
+```bash
+bash ./scripts/install.sh
+```
+
+  默认编译 `--release`，安装到 `~/.aph/bin/aph`，自动在 `~/.zshrc`（macOS）或既有 `~/.bashrc` / `~/.bash_profile` / `~/.profile` 写入受标记管理的 `PATH` 块（如存在 `~/.local/bin` 还会额外建立软链接）。当前终端执行 `source ~/.zshrc`（或重开终端）后即可随处调用 `aph`。
+
+- **卸载（默认干跑预览，加 `-Confirm` / `--confirm` 执行）**：
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -Confirm
+```
+
+```bash
+# macOS / Linux
+bash ./scripts/uninstall.sh --confirm
+```
+
 ## 统一命令
 
 ```bash
