@@ -244,7 +244,7 @@ fn cmd_install(args: &[String]) {
         }
     }
     let Some(agent) = agent else {
-        eprintln!("请指定 --agent claude-code|codex|antigravity");
+        eprintln!("请指定 --agent <claude-code|codex|antigravity|opencode|codewhale|deepseek-harness|workbuddy|codebuddy|trae|qoder|kimi|doubao|qwen-code|minimax|generic>");
         process::exit(2);
     };
 
@@ -261,6 +261,30 @@ fn cmd_install(args: &[String]) {
         AgentKind::Antigravity => (
             "adapters/antigravity/hooks.json",
             "适配说明：采用 Antigravity hooks.json 严格 camelCase 契约。",
+        ),
+        AgentKind::OpenCode => (
+            "adapters/opencode/aph-opencode-plugin.example.ts",
+            "适配说明：基于 OpenCode tool.execute.before 插件接口（--format standard），请在目标版本上实测确认。",
+        ),
+        AgentKind::CodeWhale => (
+            "adapters/codewhale/codewhale-hook.example.toml",
+            "兼容提示：采用 --format standard（若支持 Claude Hook 协议可加 --format claude-code），请在当前版本实测确认。",
+        ),
+        AgentKind::DeepSeekHarness
+        | AgentKind::WorkBuddy
+        | AgentKind::CodeBuddy
+        | AgentKind::Trae
+        | AgentKind::Qoder
+        | AgentKind::Kimi
+        | AgentKind::Doubao
+        | AgentKind::QwenCode
+        | AgentKind::MiniMax => (
+            "adapters/domestic-agents/hook-adapter.example.json",
+            "兼容提示：支持 --format standard 与 --format claude-code，请在对应国产客户端当前版本上实测后启用。",
+        ),
+        AgentKind::Cursor | AgentKind::Windsurf | AgentKind::Cline | AgentKind::RooCode | AgentKind::Generic => (
+            "adapters/domestic-agents/hook-adapter.example.json",
+            "通用适配：支持通过 --format standard 或 --format claude-code 接入自定义/IDE Hook。",
         ),
     };
 
@@ -305,14 +329,13 @@ fn cmd_uninstall(args: &[String]) {
         );
         return;
     }
-    for name in [
-        "installed_claude-code.txt",
-        "installed_codex.txt",
-        "installed_antigravity.txt",
-    ] {
-        let p = state_dir.join(name);
-        if p.exists() {
-            let _ = fs::remove_file(&p);
+    if let Ok(entries) = fs::read_dir(&state_dir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            let s = fname.to_string_lossy();
+            if s.starts_with("installed_") && s.ends_with(".txt") {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
     println!("已完成卸载清理，原有用户 Hook 保持未改动 / Uninstalled APH markers; original hooks untouched.");
@@ -328,7 +351,17 @@ fn cmd_status() {
     println!("APH Status / 当前防护状态 (Profile: {profile})");
     println!("  [P0] Identity Guard   : location={}, public_ip={}, host={}", cfg.identity_location.as_str(), cfg.identity_public_ip_lookup.as_str(), cfg.identity_host_identity.as_str());
     println!("  [P0] Credential Guard : ssh_keys={}, api_keys={}, cookies={}", cfg.cred_ssh_keys.as_str(), cfg.cred_api_keys.as_str(), cfg.cred_browser_cookies.as_str());
-    println!("  [P0] Research Guard   : genomic={}, patient={}, unpublished={}", cfg.research_raw_genomic_data.as_str(), cfg.research_patient_records.as_str(), cfg.research_unpublished_results.as_str());
+    println!(
+        "  [P0] Research Guard   : bio={}, math={}, physics={}, chem={}, geo={}, mfg={}, defense={}, unpublished={}",
+        cfg.research_raw_genomic_data.as_str(),
+        cfg.research_math_algorithms.as_str(),
+        cfg.research_physics_nuclear.as_str(),
+        cfg.research_chemistry_materials.as_str(),
+        cfg.research_geospatial_gis.as_str(),
+        cfg.research_advanced_mfg.as_str(),
+        cfg.research_defense_export.as_str(),
+        cfg.research_unpublished_results.as_str()
+    );
     println!("  [P0] Operation Guard  : hard_delete={}, outside_workspace={}", cfg.fs_hard_delete.as_str(), cfg.fs_outside_workspace.as_str());
     println!("  [P0] Hook Integrity   : modify_security_hooks={}", cfg.fs_modify_security_hooks.as_str());
     println!("  [P0] Audit Guard      : enabled={}, store_raw_commands={}, store_raw_payloads={} (entries={})", cfg.audit.enabled, cfg.audit.store_raw_commands, cfg.audit.store_raw_payloads, audit_count);
@@ -662,10 +695,11 @@ fn cmd_check(args: &[String]) {
     let log_file = audit_path.unwrap_or_else(default_audit_log_path);
     let _ = write_audit_entry(&log_file, &ev, &decision, &cfg.audit);
 
-    let out = if format_mode == "standard" {
-        decision.to_standard_json()
-    } else {
-        decision.format_for_agent(ev.agent)
+    let out = match format_mode.as_str() {
+        "standard" => decision.to_standard_json(),
+        "claude" | "claude-code" | "claude_code" => decision.format_for_agent(AgentKind::ClaudeCode),
+        "antigravity" | "agy" => decision.format_for_agent(AgentKind::Antigravity),
+        _ => decision.format_for_agent(ev.agent),
     };
     println!("{out}");
 }

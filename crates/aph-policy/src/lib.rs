@@ -46,6 +46,12 @@ pub struct PolicyConfig {
     pub research_raw_genomic_data: DecisionKind,
     pub research_patient_records: DecisionKind,
     pub research_unpublished_results: DecisionKind,
+    pub research_math_algorithms: DecisionKind,
+    pub research_physics_nuclear: DecisionKind,
+    pub research_chemistry_materials: DecisionKind,
+    pub research_geospatial_gis: DecisionKind,
+    pub research_advanced_mfg: DecisionKind,
+    pub research_defense_export: DecisionKind,
     // [network]
     pub net_unknown_destination: DecisionKind,
     pub net_telemetry: DecisionKind,
@@ -81,6 +87,12 @@ impl Default for PolicyConfig {
             research_raw_genomic_data: DecisionKind::Deny,
             research_patient_records: DecisionKind::Deny,
             research_unpublished_results: DecisionKind::Ask,
+            research_math_algorithms: DecisionKind::Ask,
+            research_physics_nuclear: DecisionKind::Deny,
+            research_chemistry_materials: DecisionKind::Deny,
+            research_geospatial_gis: DecisionKind::Deny,
+            research_advanced_mfg: DecisionKind::Deny,
+            research_defense_export: DecisionKind::Deny,
             net_unknown_destination: DecisionKind::Ask,
             net_telemetry: DecisionKind::Deny,
             net_diagnostic_upload: DecisionKind::Ask,
@@ -191,6 +203,12 @@ impl PolicyConfig {
         get_dec("privacy.research", "raw_genomic_data", &mut cfg.research_raw_genomic_data)?;
         get_dec("privacy.research", "patient_records", &mut cfg.research_patient_records)?;
         get_dec("privacy.research", "unpublished_results", &mut cfg.research_unpublished_results)?;
+        get_dec("privacy.research", "math_algorithms", &mut cfg.research_math_algorithms)?;
+        get_dec("privacy.research", "physics_nuclear", &mut cfg.research_physics_nuclear)?;
+        get_dec("privacy.research", "chemistry_materials", &mut cfg.research_chemistry_materials)?;
+        get_dec("privacy.research", "geospatial_gis", &mut cfg.research_geospatial_gis)?;
+        get_dec("privacy.research", "advanced_mfg", &mut cfg.research_advanced_mfg)?;
+        get_dec("privacy.research", "defense_export", &mut cfg.research_defense_export)?;
 
         get_dec("network", "unknown_destination", &mut cfg.net_unknown_destination)?;
         get_dec("network", "telemetry", &mut cfg.net_telemetry)?;

@@ -9,6 +9,22 @@ pub enum AgentKind {
     ClaudeCode,
     Codex,
     Antigravity,
+    DeepSeekHarness,
+    WorkBuddy,
+    CodeBuddy,
+    Trae,
+    Qoder,
+    OpenCode,
+    CodeWhale,
+    Kimi,
+    Doubao,
+    QwenCode,
+    MiniMax,
+    Cursor,
+    Windsurf,
+    Cline,
+    RooCode,
+    Generic,
 }
 
 impl AgentKind {
@@ -17,6 +33,22 @@ impl AgentKind {
             "claude" | "claude-code" | "claude_code" => Ok(Self::ClaudeCode),
             "codex" => Ok(Self::Codex),
             "antigravity" | "agy" => Ok(Self::Antigravity),
+            "deepseek" | "dsh" | "deepseek-harness" | "deepseek_harness" => Ok(Self::DeepSeekHarness),
+            "wb" | "workbuddy" => Ok(Self::WorkBuddy),
+            "cb" | "codebuddy" => Ok(Self::CodeBuddy),
+            "trae" | "trae-solo" | "trae-cn" => Ok(Self::Trae),
+            "qoder" | "qoder-cn" => Ok(Self::Qoder),
+            "opencode" | "open-code" => Ok(Self::OpenCode),
+            "codewhale" | "code-whale" | "cw" => Ok(Self::CodeWhale),
+            "kimi" | "kimi-work" | "kimi-desktop" | "kimi-code" => Ok(Self::Kimi),
+            "doubao" | "doubao-work" => Ok(Self::Doubao),
+            "qwen" | "qwen-code" | "lingma" => Ok(Self::QwenCode),
+            "minimax" | "minimax-code" => Ok(Self::MiniMax),
+            "cursor" => Ok(Self::Cursor),
+            "windsurf" => Ok(Self::Windsurf),
+            "cline" => Ok(Self::Cline),
+            "roo" | "roo-code" => Ok(Self::RooCode),
+            "generic" | "custom" => Ok(Self::Generic),
             other => Err(format!("Unsupported agent: {other}")),
         }
     }
@@ -26,6 +58,22 @@ impl AgentKind {
             Self::ClaudeCode => "claude-code",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
+            Self::DeepSeekHarness => "deepseek-harness",
+            Self::WorkBuddy => "workbuddy",
+            Self::CodeBuddy => "codebuddy",
+            Self::Trae => "trae",
+            Self::Qoder => "qoder",
+            Self::OpenCode => "opencode",
+            Self::CodeWhale => "codewhale",
+            Self::Kimi => "kimi",
+            Self::Doubao => "doubao",
+            Self::QwenCode => "qwen-code",
+            Self::MiniMax => "minimax",
+            Self::Cursor => "cursor",
+            Self::Windsurf => "windsurf",
+            Self::Cline => "cline",
+            Self::RooCode => "roo-code",
+            Self::Generic => "generic",
         }
     }
 }
@@ -171,7 +219,7 @@ impl PolicyDecision {
                     json_escape(&combined_reason)
                 )
             }
-            AgentKind::Codex => self.to_standard_json(),
+            _ => self.to_standard_json(),
         }
     }
 }
@@ -673,5 +721,20 @@ mod tests {
     fn fails_on_malformed_json() {
         let err = parse_json("{bad json");
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn parses_domestic_opencode_and_codewhale_agents() {
+        assert_eq!(AgentKind::parse("dsh").unwrap(), AgentKind::DeepSeekHarness);
+        assert_eq!(AgentKind::parse("workbuddy").unwrap(), AgentKind::WorkBuddy);
+        assert_eq!(AgentKind::parse("codebuddy").unwrap(), AgentKind::CodeBuddy);
+        assert_eq!(AgentKind::parse("trae-solo").unwrap(), AgentKind::Trae);
+        assert_eq!(AgentKind::parse("qoder-cn").unwrap(), AgentKind::Qoder);
+        assert_eq!(AgentKind::parse("opencode").unwrap(), AgentKind::OpenCode);
+        assert_eq!(AgentKind::parse("codewhale").unwrap(), AgentKind::CodeWhale);
+        assert_eq!(AgentKind::parse("cw").unwrap(), AgentKind::CodeWhale);
+        assert_eq!(AgentKind::parse("kimi-work").unwrap(), AgentKind::Kimi);
+        assert_eq!(AgentKind::parse("lingma").unwrap(), AgentKind::QwenCode);
+        assert_eq!(AgentKind::parse("generic").unwrap(), AgentKind::Generic);
     }
 }

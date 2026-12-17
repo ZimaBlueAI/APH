@@ -111,26 +111,41 @@ aph verify                          # 策略与 Hook 文件完整性校验
 aph session --agent all             # 三端后台会话巡检（Codex 额外统计 goal 触发与额度超限）
 aph uninstall                       # 卸载预览（--apply 执行）
 
-# 由 Agent Hook 调用
-aph check --agent claude-code|codex|antigravity   # PreToolUse 门禁，stdin 读 JSON
+# 由 Agent Hook 调用（支持 --format standard | claude-code | antigravity）
+aph check --agent claude-code|codex|antigravity|opencode|codewhale|deepseek-harness|workbuddy|trae|qoder|generic
 aph sanitize                                      # PostToolUse 输出脱敏
 ```
 
-## 在 Claude Code、Antigravity 与 Codex 中使用
+## 在多端 Agent 中接入（含国产客户端、OpenCode、CodeWhale）
 
-| 客户端 | PreToolUse | SessionStart | PostToolUse | 协议状态 |
-|---|---|---|---|---|
-| Claude Code | `aph check --agent claude-code` | `aph session --agent all` | — | 已按 `hookSpecificOutput` 契约实现 |
-| Antigravity | `aph check --agent antigravity` | `aph session --format antigravity` | `aph sanitize` | 已按 `hooks.json` camelCase 契约实现 |
-| Codex | `aph check --agent codex --format standard` | — | — | 需在当前 Codex 版本上实测 Hook 协议 |
+| 客户端 | PreToolUse / 工具前门禁 | Session 巡检/扫描 | 协议与状态 |
+|---|---|---|---|
+| Claude Code | `aph check --agent claude-code` | `aph session scan --agent claude-code` | 已按 `hookSpecificOutput` 契约实现 |
+| Antigravity | `aph check --agent antigravity` | `aph session scan --agent antigravity` | 已按 `hooks.json` camelCase 契约实现 |
+| Codex | `aph check --agent codex --format standard` | `aph session --agent codex` | 需在当前 Codex 版本上实测 Hook 协议 |
+| OpenCode | `tool.execute.before` 插件（见 [`adapters/opencode`](adapters/opencode/README.md)） | `aph session scan --agent opencode` | 提供 TS 插件模板（`--format standard`），需在目标版本实测 |
+| CodeWhale | `aph check --agent codewhale --format standard` | `aph session scan --agent codewhale` | 提供接入模板（[`adapters/codewhale`](adapters/codewhale/README.md)），需在目标版本实测 |
+| 国产客户端（DeepSeek Harness / WorkBuddy / CodeBuddy / TRAE / Qoder / Kimi / 豆包 / Qwen Code / MiniMax） | `aph check --agent <name> --format standard\|claude-code` | `aph session scan --agent ...` | 提供双协议接入模板（[`adapters/domestic-agents`](adapters/domestic-agents/README.md)），需按各客户端当前版本实测确认 |
 
-配置示例分别见 [`adapters/claude-code`](adapters/claude-code/README.md)、[`adapters/antigravity`](adapters/antigravity/README.md)、[`adapters/codex`](adapters/codex/README.md)。原有的 `~/.claude/hooks/block-hard-delete.sh` 与 `block-system-settings.sh` 不会被修改，可与 APH 并存。
+原有的 `~/.claude/hooks/block-hard-delete.sh` 与 `block-system-settings.sh` 不会被修改，可与 APH 并存。
+
+## 七大科研与工程涉密领域防护（PreToolUse + 泄密扫描）
+
+`Research Guard` 与 `aph session leaks` 除生物学（基因组/临床病历 `.fastq`/`.vcf`/`.bam`）外，已扩展覆盖 **7 大涉密学科与工程域**（通过精细边界正则 + 校验和降低普通代码误报）：
+
+- **国防科技与出口管制 (`LEAK-DEFENSE` / `RESEARCH-DEFENSE`)**：`ITAR`、`ECCN`、`MIL-STD`、`GJB-`、雷达散射截面、制导律、火控算法、电子对抗、`秘密★`/`机密★`/`绝密★`。
+- **先进制造与半导体 EDA (`LEAK-MFG` / `RESEARCH-MFG`)**：`.gds`/`.gdsii`/`.oas`/`.spef`、`PDK/DRC/LVS`、光刻工艺、晶圆良率，以及 `.step`/`.stp`/`.iges`/`.sldprt`/`.catpart`、五轴加工等精密 CAD/CAM。
+- **地理信息位置 (`LEAK-GEO` / `RESEARCH-GEO`)**：`.shp`/`.geojson`/`.geotiff`/`.laz`/`.gpkg`、`CGCS2000`、涉密测绘、高精度点云，以及带经纬度标签的高精度坐标（输出脱敏提示，绝不回显数字原文）。
+- **物理与核仿真 (`LEAK-PHYSICS` / `RESEARCH-PHYSICS`)**：`.mcnp`/`.openmc`/`.mph`、`Geant4`、中子输运、等离子体约束 / 托卡马克、同位素分离、量子芯片版图。
+- **化学与材料配方 (`LEAK-CHEM` / `RESEARCH-CHEM`)**：`.mol2`/`.cif`/`.gjf`/`.vasp`/`POSCAR`、合成路线、催化剂配方、电解液配方、含能材料。
+- **生物与临床数据 (`LEAK-BIO` / `RESEARCH-001`)**：`raw_genomic_data`、`patient_records`、`.fastq`/`.vcf`/`.bam`/`.cram`、临床试验原始数据。
+- **数学与核心算法 (`LEAK-MATH` / `RESEARCH-MATH`)**：未公开证明、`cryptanalysis`、S 盒/格密码陷门、核心求解器、`trading_alpha` / 量化因子库。
 
 ## 后台会话巡检与清理瘦身 / 泄密扫描
 
 [`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨海外与国产主流 AI Agent 的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
 
-- **已内置支持的海外 Agent**：`codex`、`claude-code`、`antigravity`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`opencode`、`cline`、`roo-code`。
+- **已内置支持的海外与开源 Agent**：`codex`、`claude-code`、`antigravity`、`opencode`、`codewhale`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`cline`、`roo-code`。
 - **已内置支持的国产 Agent**：`deepseek-harness`（`~/.deepseek` + `@deepseek-ai/dsh-desktop`）、`workbuddy`（`~/.workbuddy` + `WorkBuddy/logs`）、`codebuddy`（`~/.codebuddy` + `CodeBuddy` / `CodeBuddyExtension`）、`trae`（`Trae` / `Trae CN` / `TRAE SOLO` / `~/.trae`）、`qoder`（`~/.qoder` / `~/.qoder-cn` + 桌面端日志）、`kimi`、`doubao`、`qwen-code` / `lingma`、`minimax`、`iflow`、`openclaw`（**严格仅扫会话与日志目录，默认排除 `.auth`、`secrets/`、`work/`、`binaries/` 与扩展安装目录**），并可继续通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入任意新 Agent。
 
 ```bash

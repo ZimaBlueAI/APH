@@ -160,6 +160,7 @@ fn parse_agent_filter(raw: &str, filter: &mut Option<BTreeSet<String>>) {
             "agy" => "antigravity",
             "gemini" => "gemini-cli",
             "roo" => "roo-code",
+            "cw" | "codewhale" | "code-whale" => "codewhale",
             "deepseek" | "dsh" | "deepseek-harness" => "deepseek-harness",
             "wb" | "workbuddy" => "workbuddy",
             "cb" | "codebuddy" => "codebuddy",
@@ -302,6 +303,12 @@ fn builtin_sources(home: &Path) -> Vec<SourceDef> {
     for local in &local_roots {
         push("opencode", local.join("opencode"));
     }
+    push("opencode", home.join(".opencode").join("sessions"));
+    push("opencode", home.join(".opencode").join("logs"));
+
+    // CodeWhale (codewhale) — strictly excluding secrets/, config.toml, settings.toml, skills/
+    push("codewhale", home.join(".codewhale").join("sessions"));
+    push("codewhale", home.join(".codewhale").join("tasks"));
 
     // Domestic AI coding agents & Work harnesses (strictly excluding auth/secrets/worktree/binary folders)
     // 1. DeepSeek Harness (deepseek-harness)
@@ -2180,15 +2187,18 @@ mod tests {
         write_file_bytes(&home.join(".trae").join("trae-browser-screenshots").join("shot.txt"), b"ok");
         write_file_bytes(&home.join(".qoder").join("projects").join("p.jsonl"), b"{}");
         write_file_bytes(&home.join(".qoder-cn").join("logs").join("q.log"), b"log");
+        write_file_bytes(&home.join(".codewhale").join("sessions").join("cw1.jsonl"), b"{}");
+        write_file_bytes(&home.join(".opencode").join("sessions").join("oc1.jsonl"), b"{}");
 
         // Sensitive / binary / worktree folders that MUST stay excluded
         write_file_bytes(&home.join(".deepseek").join("secrets").join("master.json"), b"secret");
+        write_file_bytes(&home.join(".codewhale").join("secrets").join("keys.json"), b"secret");
         write_file_bytes(&home.join(".workbuddy").join("binaries").join("tool.txt"), b"bin");
         write_file_bytes(&home.join(".trae").join("work").join("repo.log"), b"work");
         write_file_bytes(&home.join(".qoder").join(".auth").join("token.json"), b"auth");
 
         let mut opts = CommonOpts::new();
-        parse_agent_filter("deepseek,wb,trae-solo,qoder-cn", &mut opts.agent_filter);
+        parse_agent_filter("deepseek,wb,trae-solo,qoder-cn,codewhale,opencode", &mut opts.agent_filter);
         let (_, sources) = assemble_sources(&home, &opts).unwrap();
         let (files, _) = discover_files(&sources, &opts);
 
@@ -2197,7 +2207,9 @@ mod tests {
         assert!(agents.contains("workbuddy"));
         assert!(agents.contains("trae"));
         assert!(agents.contains("qoder"));
-        assert_eq!(files.len(), 6);
+        assert!(agents.contains("codewhale"));
+        assert!(agents.contains("opencode"));
+        assert_eq!(files.len(), 8);
 
         for f in &files {
             let p = f.full_path.to_string_lossy();

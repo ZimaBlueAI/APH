@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aph check --agent deepseek-harness --format claude-code"
+          }
+        ]
+      }
+    ]
+  },
+  "_note": "Replace --agent with workbuddy|codebuddy|trae|qoder|kimi|doubao|qwen-code|minimax, or switch --format standard for native JSON consumers."
+}

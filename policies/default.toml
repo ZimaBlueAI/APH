@@ -20,6 +20,12 @@ credential_store = "deny"
 raw_genomic_data = "ask"
 patient_records = "deny"
 unpublished_results = "allow"
+math_algorithms = "ask"
+physics_nuclear = "ask"
+chemistry_materials = "ask"
+geospatial_gis = "ask"
+advanced_mfg = "ask"
+defense_export = "deny"
 
 [network]
 unknown_destination = "ask"

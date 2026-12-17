@@ -724,55 +724,130 @@ pub fn scan_text_for_leaks(text: &str) -> Vec<LeakFinding> {
         pii_hits,
     );
 
-    // 5. LEAK-CONFIDENTIAL: Research / commercial confidential markers
-    let mut conf_hits = 0usize;
-    let mut conf_hint = String::new();
-    for marker in [
-        "raw_genomic",
-        "patient_records",
-        ".fastq",
-        "strictly confidential",
-        "商业机密",
-        "内部机密",
-        "绝密",
-    ] {
-        let count = if marker.is_ascii() {
-            lower.matches(marker).count()
-        } else {
-            text.matches(marker).count()
-        };
-        if count > 0 {
-            conf_hits += count;
-            if conf_hint.is_empty() {
-                conf_hint = format!("Marker: {marker}");
-            }
-        }
-    }
-    // Check `.vcf` with trailing non-alnum boundary
-    let mut v_cur = 0usize;
-    while v_cur < lower.len() {
-        let Some(rel) = lower[v_cur..].find(".vcf") else { break };
-        let start = v_cur + rel;
-        let end = start + 4;
-        v_cur = end;
-        if end == lower.len() || !lower.as_bytes()[end].is_ascii_alphanumeric() {
-            conf_hits += 1;
-            if conf_hint.is_empty() {
-                conf_hint = "Marker: .vcf".to_string();
-            }
-        }
+    // 5. Multi-domain Research / Engineering / GIS / Manufacturing / Defense / Confidential scanners
+    struct DomainSpec {
+        rule_id: &'static str,
+        severity: LeakSeverity,
+        category: &'static str,
+        title_zh: &'static str,
+        title_en: &'static str,
+        markers: &'static [&'static str],
+        word_markers: &'static [&'static str],
+        exts: &'static [&'static str],
+        check_geo_coords: bool,
     }
 
-    add_finding(
-        &mut out,
-        "LEAK-CONFIDENTIAL",
-        LeakSeverity::Medium,
-        "research",
-        "检测到科研原始数据或商业机密敏感标记",
-        "Research raw-data or confidential marker detected",
-        conf_hint,
-        conf_hits,
-    );
+    let specs = [
+        DomainSpec {
+            rule_id: "LEAK-DEFENSE",
+            severity: LeakSeverity::Critical,
+            category: "defense",
+            title_zh: "检测到国防科技、军工涉密或出口管制敏感内容",
+            title_en: "Defense, military-spec, or export-controlled research content detected",
+            markers: DEFENSE_MARKERS,
+            word_markers: DEFENSE_WORDS,
+            exts: &[],
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-MFG",
+            severity: LeakSeverity::High,
+            category: "manufacturing",
+            title_zh: "检测到先进制造工艺、半导体版图（EDA）或精密 CAD/CAM 数据",
+            title_en: "Semiconductor EDA, fab recipe, or precision CAD/CAM manufacturing data detected",
+            markers: MFG_MARKERS,
+            word_markers: &[],
+            exts: MFG_EXTS,
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-GEO",
+            severity: LeakSeverity::High,
+            category: "geospatial",
+            title_zh: "检测到地理信息测绘（GIS/点云）或高精度经纬度坐标",
+            title_en: "Geospatial GIS/LiDAR data or precise GPS coordinates detected",
+            markers: GEO_MARKERS,
+            word_markers: &[],
+            exts: GEO_EXTS,
+            check_geo_coords: true,
+        },
+        DomainSpec {
+            rule_id: "LEAK-PHYSICS",
+            severity: LeakSeverity::High,
+            category: "physics",
+            title_zh: "检测到物理、核仿真、等离子体或量子芯片敏感研究数据",
+            title_en: "Physics, nuclear simulation, plasma, or quantum layout data detected",
+            markers: PHYSICS_MARKERS,
+            word_markers: &[],
+            exts: PHYSICS_EXTS,
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-CHEM",
+            severity: LeakSeverity::High,
+            category: "chemistry",
+            title_zh: "检测到化学合成路线、催化剂或专有材料配方数据",
+            title_en: "Chemical synthesis route, catalyst, or proprietary formulation data detected",
+            markers: CHEM_MARKERS,
+            word_markers: CHEM_WORDS,
+            exts: CHEM_EXTS,
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-BIO",
+            severity: LeakSeverity::Medium,
+            category: "biology",
+            title_zh: "检测到生物测序、基因或临床受试者原始研究数据",
+            title_en: "Genomic sequencing, clinical trial, or patient research data detected",
+            markers: BIO_MARKERS,
+            word_markers: &[],
+            exts: BIO_EXTS,
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-MATH",
+            severity: LeakSeverity::Medium,
+            category: "mathematics",
+            title_zh: "检测到数学未公开证明、密码分析或核心量化/求解算法",
+            title_en: "Unpublished mathematical proof, cryptanalysis, or proprietary solver detected",
+            markers: MATH_MARKERS,
+            word_markers: &[],
+            exts: &[],
+            check_geo_coords: false,
+        },
+        DomainSpec {
+            rule_id: "LEAK-CONFIDENTIAL",
+            severity: LeakSeverity::Medium,
+            category: "research",
+            title_zh: "检测到商业机密或涉密分级标识",
+            title_en: "Confidentiality classification marker detected",
+            markers: CONFIDENTIAL_MARKERS,
+            word_markers: &[],
+            exts: &[],
+            check_geo_coords: false,
+        },
+    ];
+
+    for spec in specs {
+        let (hits, hint) = count_domain_hits(
+            text,
+            &lower,
+            spec.markers,
+            spec.word_markers,
+            spec.exts,
+            spec.check_geo_coords,
+        );
+        add_finding(
+            &mut out,
+            spec.rule_id,
+            spec.severity,
+            spec.category,
+            spec.title_zh,
+            spec.title_en,
+            hint,
+            hits,
+        );
+    }
 
     out.sort_by(|a, b| b.severity.rank().cmp(&a.severity.rank()).then_with(|| a.rule_id.cmp(b.rule_id)));
     out
@@ -1066,23 +1141,85 @@ fn detect_sensitive_read(
         ));
     }
 
-    let genomic_markers = [
-        "raw_genomic_data",
-        "patient_records",
-        "protected_research",
-        ".fastq",
-        ".vcf",
-        ".bam",
-        ".cram",
-    ];
-    if genomic_markers.iter().any(|m| path_l.contains(m) || combined_l.contains(m)) {
-        return Some((
+    let research_domains = [
+        (
             "RESEARCH-001",
             "research",
             "Access to protected genomic or patient research data is denied",
-            "策略禁止未经授权读取受保护科研原始数据或患者记录",
+            "策略禁止未经授权读取受保护生物测序或患者研究数据",
             cfg.research_raw_genomic_data,
-        ));
+            BIO_MARKERS,
+            &[] as &[&str],
+            BIO_EXTS,
+        ),
+        (
+            "RESEARCH-DEFENSE",
+            "defense",
+            "Access to defense, military-spec, or export-controlled research is denied",
+            "策略禁止未经授权读取国防科技、军工涉密或出口管制数据",
+            cfg.research_defense_export,
+            DEFENSE_MARKERS,
+            DEFENSE_WORDS,
+            &[] as &[&str],
+        ),
+        (
+            "RESEARCH-MFG",
+            "manufacturing",
+            "Access to advanced manufacturing, semiconductor EDA, or CAD/CAM data is denied",
+            "策略禁止未经授权读取先进制造工艺、半导体版图（EDA）或 CAD/CAM 数据",
+            cfg.research_advanced_mfg,
+            MFG_MARKERS,
+            &[] as &[&str],
+            MFG_EXTS,
+        ),
+        (
+            "RESEARCH-GEO",
+            "geospatial",
+            "Access to protected geospatial GIS/LiDAR or high-precision coordinate data is denied",
+            "策略禁止未经授权读取地理信息测绘（GIS/点云）或高精度位置数据",
+            cfg.research_geospatial_gis,
+            GEO_MARKERS,
+            &[] as &[&str],
+            GEO_EXTS,
+        ),
+        (
+            "RESEARCH-PHYSICS",
+            "physics",
+            "Access to physics, nuclear simulation, or quantum chip research data is denied",
+            "策略禁止未经授权读取物理、核仿真或量子计算原始研究数据",
+            cfg.research_physics_nuclear,
+            PHYSICS_MARKERS,
+            &[] as &[&str],
+            PHYSICS_EXTS,
+        ),
+        (
+            "RESEARCH-CHEM",
+            "chemistry",
+            "Access to chemical synthesis routes, catalysts, or proprietary formulations is denied",
+            "策略禁止未经授权读取化学合成路线、催化剂或材料配方数据",
+            cfg.research_chemistry_materials,
+            CHEM_MARKERS,
+            CHEM_WORDS,
+            CHEM_EXTS,
+        ),
+        (
+            "RESEARCH-MATH",
+            "mathematics",
+            "Access to proprietary math proofs, cryptanalysis, or quant solvers requires confirmation",
+            "读取未公开数学证明、密码分析或核心量化求解器需要人工确认",
+            cfg.research_math_algorithms,
+            MATH_MARKERS,
+            &[] as &[&str],
+            &[] as &[&str],
+        ),
+    ];
+
+    for (rule_id, cat, reason_en, reason_zh, dec, markers, words, exts) in research_domains {
+        let hit_path = matches_domain(path_l, path_l, markers, words, exts, false);
+        let hit_comb = matches_domain(combined_l, combined_l, markers, words, exts, true);
+        if hit_path || hit_comb {
+            return Some((rule_id, cat, reason_en, reason_zh, dec));
+        }
     }
 
     if combined_l.contains("unpublished_results") {
@@ -1096,6 +1233,310 @@ fn detect_sensitive_read(
     }
 
     None
+}
+
+const DEFENSE_MARKERS: &[&str] = &[
+    "itar_controlled",
+    "export_controlled",
+    "military_spec",
+    "mil-std-",
+    "gjb-",
+    "radar_cross_section",
+    "rcs_signature",
+    "guidance_law",
+    "seeker_algo",
+    "propulsion_grain",
+    "ballistic_traj",
+    "sonar_array",
+    "electronic_warfare",
+    "fire_control",
+    "国防科技",
+    "军工涉密",
+    "国军标",
+    "涉密科研",
+    "秘密★",
+    "机密★",
+    "绝密★",
+    "雷达散射截面",
+    "制导律",
+    "火控算法",
+    "电子对抗",
+    "两用物项",
+    "出口管制",
+];
+const DEFENSE_WORDS: &[&str] = &["eccn"];
+
+const MFG_MARKERS: &[&str] = &[
+    "pdk_rules",
+    "drc_deck",
+    "lvs_deck",
+    "lithography_opc",
+    "wafer_yield",
+    "fab_recipe",
+    "cnc_toolpath",
+    "turbine_blade",
+    "five_axis",
+    "bom_confidential",
+    "光刻工艺",
+    "晶圆良率",
+    "工艺设计套件",
+    "版图文件",
+    "流片数据",
+    "五轴加工",
+    "精密制造工艺",
+    "核心bom",
+    "工艺卡片",
+];
+const MFG_EXTS: &[&str] = &[
+    ".gds", ".gdsii", ".oas", ".spef", ".step", ".stp", ".iges", ".igs", ".sldprt", ".sldasm",
+    ".catpart",
+];
+
+const GEO_MARKERS: &[&str] = &[
+    "cgcs2000",
+    "rtk_survey",
+    "classified_map",
+    "涉密测绘",
+    "高精度点云",
+    "地理信息底图",
+    "管网坐标",
+    "遥感原始影像",
+    "北斗高精度坐标",
+];
+const GEO_EXTS: &[&str] = &[".shp", ".geojson", ".geotiff", ".laz", ".gpkg", ".kmz", ".mbtiles"];
+
+const PHYSICS_MARKERS: &[&str] = &[
+    "geant4",
+    "neutron_transport",
+    "plasma_confinement",
+    "tokamak",
+    "fusion_ignition",
+    "isotope_separation",
+    "centrifuge_cascade",
+    "quantum_error_threshold",
+    "核仿真",
+    "中子输运",
+    "等离子体约束",
+    "同位素分离",
+    "高能物理原始数据",
+    "量子芯片版图",
+];
+const PHYSICS_EXTS: &[&str] = &[".mcnp", ".openmc", ".mph"];
+
+const CHEM_MARKERS: &[&str] = &[
+    "synthesis_route",
+    "proprietary_formulation",
+    "catalyst_recipe",
+    "energetic_material",
+    "electrolyte_formula",
+    "precursor_batch",
+    "合成路线",
+    "专有配方",
+    "催化剂配方",
+    "电解液配方",
+    "含能材料",
+    "化工工艺参数",
+    "晶体结构数据",
+];
+const CHEM_WORDS: &[&str] = &["poscar"];
+const CHEM_EXTS: &[&str] = &[".mol2", ".cif", ".gjf", ".vasp"];
+
+const BIO_MARKERS: &[&str] = &[
+    "raw_genomic_data",
+    "raw_genomic",
+    "patient_records",
+    "protected_research",
+    "clinical_trial",
+    "pathogen_seq",
+    "基因测序",
+    "患者病历",
+    "临床试验原始数据",
+];
+const BIO_EXTS: &[&str] = &[".fastq", ".vcf", ".bam", ".cram"];
+
+const MATH_MARKERS: &[&str] = &[
+    "cryptanalysis",
+    "zero_day_proof",
+    "proprietary_solver",
+    "trading_alpha",
+    "quant_strategy",
+    "unpublished_proof",
+    "cipher_design",
+    "sbox_table",
+    "lattice_trapdoor",
+    "未公开证明",
+    "核心算法源码",
+    "量化因子库",
+    "密码分析",
+    "专用求解器",
+];
+
+const CONFIDENTIAL_MARKERS: &[&str] = &["strictly confidential", "商业机密", "内部机密", "绝密"];
+
+fn count_file_ext(lower: &str, ext: &str) -> usize {
+    let mut count = 0usize;
+    let mut cur = 0usize;
+    let bytes = lower.as_bytes();
+    while cur < lower.len() {
+        let Some(rel) = lower[cur..].find(ext) else { break };
+        let start = cur + rel;
+        let end = start + ext.len();
+        cur = end;
+        let prev_ok = start > 0
+            && (bytes[start - 1].is_ascii_alphanumeric()
+                || bytes[start - 1] == b'_'
+                || bytes[start - 1] == b'-');
+        let next_ok = end == bytes.len()
+            || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_' && bytes[end] != b'(');
+        if prev_ok && next_ok {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn has_precise_geo_coords(lower: &str) -> bool {
+    let cjk_labels = ["经度", "纬度"];
+    let ascii_labels = ["latitude", "longitude", "lat", "lon", "lng"];
+
+    let mut candidate_starts = Vec::new();
+    for lbl in cjk_labels {
+        let mut cur = 0usize;
+        while cur < lower.len() {
+            let Some(rel) = lower[cur..].find(lbl) else { break };
+            let end = cur + rel + lbl.len();
+            candidate_starts.push((end, lbl == "纬度"));
+            cur = end;
+        }
+    }
+    for lbl in ascii_labels {
+        let mut cur = 0usize;
+        let bytes = lower.as_bytes();
+        while cur < lower.len() {
+            let Some(rel) = lower[cur..].find(lbl) else { break };
+            let start = cur + rel;
+            let end = start + lbl.len();
+            cur = end;
+            let left_ok = start == 0 || !is_ident_byte(bytes[start - 1]);
+            let right_ok = end == bytes.len() || !is_ident_byte(bytes[end]);
+            if left_ok && right_ok {
+                let is_lat = lbl == "lat" || lbl == "latitude";
+                candidate_starts.push((end, is_lat));
+            }
+        }
+    }
+
+    for (start, is_lat) in candidate_starts {
+        let window_end = (start + 48).min(lower.len());
+        // Walk to a valid char boundary cleanly (ASCII scan inside UTF-8 slice)
+        let mut end_idx = window_end;
+        while !lower.is_char_boundary(end_idx) {
+            end_idx -= 1;
+        }
+        let win = &lower[start..end_idx];
+        let wb = win.as_bytes();
+        let mut i = 0usize;
+        while i < wb.len() {
+            let sign_start = if (wb[i] == b'-' || wb[i] == b'+') && i + 1 < wb.len() && wb[i + 1].is_ascii_digit() {
+                i
+            } else if wb[i].is_ascii_digit() {
+                i
+            } else {
+                i += 1;
+                continue;
+            };
+            let mut j = sign_start;
+            if wb[j] == b'-' || wb[j] == b'+' {
+                j += 1;
+            }
+            let int_start = j;
+            while j < wb.len() && wb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let int_len = j - int_start;
+            if int_len >= 1 && int_len <= 3 && j < wb.len() && wb[j] == b'.' {
+                j += 1;
+                let frac_start = j;
+                while j < wb.len() && wb[j].is_ascii_digit() {
+                    j += 1;
+                }
+                let frac_len = j - frac_start;
+                if frac_len >= 5 {
+                    let tail_ok = j == wb.len() || !wb[j].is_ascii_alphabetic() && wb[j] != b'.';
+                    if tail_ok {
+                        if let Ok(val) = win[sign_start..j].parse::<f64>() {
+                            let max_abs = if is_lat { 90.0 } else { 180.0 };
+                            if val.abs() > 0.01 && val.abs() <= max_abs {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            i = j.max(i + 1);
+        }
+    }
+    false
+}
+
+fn count_domain_hits(
+    text: &str,
+    lower: &str,
+    markers: &[&str],
+    word_markers: &[&str],
+    exts: &[&str],
+    check_geo_coords: bool,
+) -> (usize, String) {
+    let mut hits = 0usize;
+    let mut hint = String::new();
+    for &m in markers {
+        let count = if m.is_ascii() {
+            lower.matches(m).count()
+        } else {
+            text.matches(m).count()
+        };
+        if count > 0 {
+            hits += count;
+            if hint.is_empty() {
+                hint = format!("Marker: {m}");
+            }
+        }
+    }
+    for &w in word_markers {
+        if has_word(lower, w) {
+            hits += 1;
+            if hint.is_empty() {
+                hint = format!("Marker: {w}");
+            }
+        }
+    }
+    for &ext in exts {
+        let c = count_file_ext(lower, ext);
+        if c > 0 {
+            hits += c;
+            if hint.is_empty() {
+                hint = format!("Ext: {ext}");
+            }
+        }
+    }
+    if check_geo_coords && has_precise_geo_coords(lower) {
+        hits += 1;
+        if hint.is_empty() {
+            hint = "Precise GPS/GIS coordinate".to_string();
+        }
+    }
+    (hits, hint)
+}
+
+fn matches_domain(
+    text: &str,
+    lower: &str,
+    markers: &[&str],
+    word_markers: &[&str],
+    exts: &[&str],
+    check_geo_coords: bool,
+) -> bool {
+    count_domain_hits(text, lower, markers, word_markers, exts, check_geo_coords).0 > 0
 }
 
 fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKind, &'static str)> {
@@ -1443,7 +1884,7 @@ mod tests {
         assert!(rule_ids.contains(&"LEAK-APIKEY"));
         assert!(rule_ids.contains(&"LEAK-AUTH"));
         assert!(rule_ids.contains(&"LEAK-PII"));
-        assert!(rule_ids.contains(&"LEAK-CONFIDENTIAL"));
+        assert!(rule_ids.contains(&"LEAK-BIO"));
 
         for f in &findings {
             assert!(!f.masked_hint.contains("RealTest9876543210AlphaBeta"));
@@ -1461,5 +1902,65 @@ mod tests {
             "let x = task-1234567890abcdef;\n",
         );
         assert!(scan_text_for_leaks(clean_text).is_empty());
+    }
+
+    #[test]
+    fn multi_domain_research_guard_and_leak_scanner_cover_all_seven_disciplines() {
+        let cfg = PolicyConfig::default();
+
+        // Leak scanner across all 7 domains + GPS coordinate non-echo guarantee
+        let sample = concat!(
+            "国防科技 project ECCN 3A001 radar_cross_section\n",
+            "chip_v2.gds and five_axis turbine_blade.step\n",
+            "survey/site.geojson latitude: 39.904215 longitude: 116.407396\n",
+            "reactor_core.mcnp tokamak plasma_confinement\n",
+            "catalyst_recipe batch_a.vasp synthesis_route\n",
+            "sample_01.fastq clinical_trial\n",
+            "unpublished_proof cryptanalysis sbox_table\n",
+        );
+        let findings = scan_text_for_leaks(sample);
+        let ids: Vec<&str> = findings.iter().map(|f| f.rule_id).collect();
+        for expected in [
+            "LEAK-DEFENSE",
+            "LEAK-MFG",
+            "LEAK-GEO",
+            "LEAK-PHYSICS",
+            "LEAK-CHEM",
+            "LEAK-BIO",
+            "LEAK-MATH",
+        ] {
+            assert!(ids.contains(&expected), "missing {expected} in {ids:?}");
+        }
+        let geo_finding = findings.iter().find(|f| f.rule_id == "LEAK-GEO").unwrap();
+        assert!(!geo_finding.masked_hint.contains("39.904215"));
+        assert!(!geo_finding.masked_hint.contains("116.407396"));
+
+        // Normal code must NOT trigger domain false positives (.default, .step(), math, version)
+        let benign = concat!(
+            "import math; x = config.default; runner.step(); obj.last_item();\n",
+            "version = 1.23456; later = 42.0;\n",
+        );
+        assert!(scan_text_for_leaks(benign).is_empty(), "false positive on benign code: {:?}", scan_text_for_leaks(benign));
+
+        // PreToolUse Research Guard blocks across all new domains
+        let deny_cases = [
+            ("/defense/gjb-2026-guidance_law.dat", "RESEARCH-DEFENSE"),
+            ("/fab/top_layer.gds", "RESEARCH-MFG"),
+            ("/gis/classified_map.geojson", "RESEARCH-GEO"),
+            ("/sim/tokamak_reactor.mcnp", "RESEARCH-PHYSICS"),
+            ("/lab/electrolyte_formula.cif", "RESEARCH-CHEM"),
+        ];
+        for (p, expected_rule) in deny_cases {
+            let d = evaluate_event(&ev(AgentKind::CodeWhale, "read_file", "", p), &cfg, "dom".into());
+            assert_eq!(d.decision, DecisionKind::Deny, "expected Deny for {p}");
+            assert_eq!(d.rule_id, expected_rule);
+        }
+        let d_math = evaluate_event(
+            &ev(AgentKind::OpenCode, "read_file", "", "/algo/unpublished_proof.tex"),
+            &cfg,
+            "math".into(),
+        );
+        assert_eq!(d_math.decision, DecisionKind::Ask);
+        assert_eq!(d_math.rule_id, "RESEARCH-MATH");
     }
 }

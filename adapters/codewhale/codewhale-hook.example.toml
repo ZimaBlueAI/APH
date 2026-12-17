@@ -1,0 +1,11 @@
+# CodeWhale PreToolUse Hook Example for APH
+# Verify the hook schema on your installed CodeWhale build before enabling.
+
+[hooks.pre_tool_use]
+command = "aph check --agent codewhale --format standard"
+timeout_ms = 3000
+fail_closed = true
+
+[hooks.session_start]
+command = "aph session scan --agent codewhale"
+timeout_ms = 5000

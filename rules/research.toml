@@ -1,6 +1,13 @@
-# Protected scientific & clinical data rules
+# Protected multi-domain scientific, engineering, geospatial, manufacturing & defense data rules
 [rule]
 id = "RESEARCH-001"
 hook = "block-sensitive-read"
 category = "research"
 paths = "raw_genomic_data,patient_records,protected_research,.fastq,.vcf,.bam,.cram,unpublished_results"
+domains = "biology,math,physics,chemistry,geospatial_gis,advanced_manufacturing,defense_export"
+math_markers = "cryptanalysis,zero_day_proof,proprietary_solver,trading_alpha,quant_strategy,unpublished_proof,cipher_design,sbox_table,lattice_trapdoor"
+physics_markers = ".mcnp,.openmc,.mph,geant4,neutron_transport,plasma_confinement,tokamak,fusion_ignition,isotope_separation,centrifuge_cascade,quantum_error_threshold"
+chemistry_markers = ".mol2,.cif,.gjf,.vasp,poscar,synthesis_route,proprietary_formulation,catalyst_recipe,energetic_material,electrolyte_formula,precursor_batch"
+geo_markers = ".shp,.geojson,.geotiff,.laz,.gpkg,.kmz,.mbtiles,cgcs2000,rtk_survey,classified_map,precise_gps"
+mfg_markers = ".gds,.gdsii,.oas,.spef,pdk_rules,drc_deck,lvs_deck,lithography_opc,wafer_yield,fab_recipe,.step,.stp,.iges,.igs,.sldprt,.sldasm,.catpart,cnc_toolpath,turbine_blade,five_axis,bom_confidential"
+defense_markers = "itar_controlled,export_controlled,eccn,military_spec,mil-std-,gjb-,radar_cross_section,rcs_signature,guidance_law,seeker_algo,propulsion_grain,ballistic_traj,sonar_array,electronic_warfare,fire_control"
