@@ -52,7 +52,7 @@ By default, APH is available free of charge for noncommercial use under the **Po
 
 ## 4. 联系渠道 / Contact
 
-- 商业授权邮箱 / Commercial Licensing Email：`{{商业授权联系邮箱}}`
+- 商业授权邮箱 / Commercial Licensing Email：`business@zimablueai.com`
 - 邮件标题建议 / Suggested Subject：`APH Commercial License - <Company/Org>`
 - 公开仓库 / Repository：`https://github.com/ZimaBlueAI/APH`（请勿在公开 Issue 中披露商业报价、合同草稿或内部敏感架构）
 
