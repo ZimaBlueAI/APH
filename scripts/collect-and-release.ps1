@@ -16,11 +16,26 @@ $expected = @(
   @{ File = "aph-v$Version-linux-x86_64.tar.gz"; Role = "Linux x86_64 (WSL / VOLC / musl)" },
   @{ File = "aph-v$Version-linux-aarch64.tar.gz"; Role = "Linux ARM64 (Spark / HW910B2 / musl)" },
   @{ File = "aph-v$Version-darwin-x86_64.tar.gz"; Role = "macOS Intel (x86_64)" },
-  @{ File = "aph-v$Version-darwin-aarch64.tar.gz"; Role = "macOS Apple Silicon (M-series)" }
+  @{ File = "aph-v$Version-darwin-aarch64.tar.gz"; Role = "macOS Apple Silicon (M-series)" },
+  @{ File = "aph-v$Version-source.tar.gz"; Role = "Clean Source Tarball (git archive HEAD)" },
+  @{ File = "aph-v$Version-source.zip"; Role = "Clean Source Zip (git archive HEAD)" }
 )
 
 if (-not (Test-Path $distDir)) {
   New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+}
+
+# Package clean source archives from git HEAD (excludes .git/, target/, dist/, local state/secrets)
+$srcTarGz = Join-Path $distDir "aph-v$Version-source.tar.gz"
+$srcZip = Join-Path $distDir "aph-v$Version-source.zip"
+Push-Location $rootDir
+try {
+  git archive --format=tar.gz --prefix="aph-v$Version-src/" -o $srcTarGz HEAD
+  if ($LASTEXITCODE -ne 0) { throw "git archive tar.gz failed ($LASTEXITCODE)" }
+  git archive --format=zip --prefix="aph-v$Version-src/" -o $srcZip HEAD
+  if ($LASTEXITCODE -ne 0) { throw "git archive zip failed ($LASTEXITCODE)" }
+} finally {
+  Pop-Location
 }
 
 $present = @()

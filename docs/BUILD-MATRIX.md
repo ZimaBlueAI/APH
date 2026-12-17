@@ -97,12 +97,16 @@ bash ./scripts/package-release.sh
 
 ---
 
-## 四、收齐全部 6 份制品后：GPG 签名 Tag 与上传 Release
+## 四、源码归档与全平台收集：GPG 签名 Tag 与上传 Release
+
+`scripts\collect-and-release.ps1` 会自动从当前提交通过 `git archive` 生成干净源码归档（自动剔除 `.git/`、`target/`、`dist/` 及任何本地状态与隐私文件）：
+- `dist\aph-v0.2.0-source.tar.gz`（离线编译示例：`tar -xzf aph-v0.2.0-source.tar.gz && cd aph-v0.2.0-src && bash ./scripts/package-release.sh`）
+- `dist\aph-v0.2.0-source.zip`
 
 请把 Surface Pro 11、Mac Intel、Mac M 编译出的 3 个 `.zip`/`.tar.gz`（及可选 `.sha256`）复制到主开发机的 `F:\Projects\18.APH\dist\` 下，然后运行：
 
 ```powershell
-# 1. 先核验 6/6 全齐，自动生成并 GPG 签名 SHA256SUMS.txt + SHA256SUMS.txt.asc
+# 1. 先核验 8/8（6 平台二进制包 + 2 源码归档）全齐，自动生成并 GPG 签名 SHA256SUMS.txt + SHA256SUMS.txt.asc
 powershell -ExecutionPolicy Bypass -File .\scripts\collect-and-release.ps1
 
 # 2. 确认全为 [READY] 后，执行 git tag -s v0.2.0 + 推送 + 发布 GitHub Release：

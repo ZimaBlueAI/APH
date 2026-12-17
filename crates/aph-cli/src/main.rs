@@ -77,7 +77,7 @@ fn main() {
 
 fn print_help() {
     println!(
-        "APH · Agent Privacy Hooks（智能体隐私门禁）v0.2.0 — ZimaBlueAI · Privacy by Enforcement.\n\
+        "APH · Agent Privacy Hooks（智能体隐私门禁）v{} — ZimaBlueAI · Privacy by Enforcement.\n\
          在 AI 编程智能体调用工具之前，于本地强制执行隐私、效率与安全门禁。\n\
          用法 / Usage:\n\
          \x20 aph doctor                         检测已安装的 Agent 及 Hook 能力 / Inspect agents & hooks\n\
@@ -97,7 +97,8 @@ fn print_help() {
          \x20 aph session scan|leaks|backup|clean|restore\n\
          \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复\n\
          \x20 aph check [--agent ...]            PreToolUse 实时门禁（含致命三要素 TRIFECTA-001 升级）\n\
-         \x20 aph sanitize [--max-lines N]       PostToolUse 密钥脱敏与超长输出头部/错误/尾部省 Token 截断"
+         \x20 aph sanitize [--max-lines N]       PostToolUse 密钥脱敏与超长输出头部/错误/尾部省 Token 截断",
+        env!("CARGO_PKG_VERSION")
     );
 }
 
@@ -220,7 +221,7 @@ fn cmd_doctor() {
         .unwrap_or_else(|_| "unknown".to_string());
     let install_home = project_root_guess();
 
-    println!("APH Doctor / 安全门禁环境体检 (ZimaBlueAI · APH v0.1)");
+    println!("APH Doctor / 安全门禁环境体检 (ZimaBlueAI · APH v{})", env!("CARGO_PKG_VERSION"));
     println!("  Engine       : Pure Safe Rust (#![forbid(unsafe_code)], zero external crates)");
     println!("  BinaryPath   : {bin_path}");
     println!("  InstallHome  : {}", install_home.display());

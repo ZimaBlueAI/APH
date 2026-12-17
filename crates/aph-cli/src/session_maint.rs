@@ -935,14 +935,56 @@ fn is_path_inside_any(target: &Path, roots: &[SourceDef]) -> bool {
     false
 }
 
-fn normalize_for_prefix(p: &Path) -> String {
-    let abs = fs::canonicalize(p).unwrap_or_else(|_| {
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            env::current_dir().map(|c| c.join(p)).unwrap_or_else(|_| p.to_path_buf())
+fn canonicalize_allowing_missing_tail(p: &Path) -> PathBuf {
+    let raw_abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        env::current_dir()
+            .map(|c| c.join(p))
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+
+    let mut cleaned = PathBuf::new();
+    for comp in raw_abs.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Some(last) = cleaned.components().next_back() {
+                    if matches!(last, Component::Normal(_)) {
+                        cleaned.pop();
+                    }
+                }
+            }
+            other => cleaned.push(other.as_os_str()),
         }
-    });
+    }
+
+    let mut cur = cleaned.clone();
+    let mut missing_tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(&cur) {
+            let mut out = canon;
+            for seg in missing_tail.into_iter().rev() {
+                out.push(seg);
+            }
+            return out;
+        }
+        let Some(name) = cur.file_name().map(|s| s.to_os_string()) else {
+            return cleaned;
+        };
+        let Some(parent) = cur.parent() else {
+            return cleaned;
+        };
+        if parent == cur {
+            return cleaned;
+        }
+        missing_tail.push(name);
+        cur = parent.to_path_buf();
+    }
+}
+
+fn normalize_for_prefix(p: &Path) -> String {
+    let abs = canonicalize_allowing_missing_tail(p);
     let mut s = abs.to_string_lossy().replace('\\', "/");
     if let Some(stripped) = s.strip_prefix("//?/") {
         s = stripped.to_string();
@@ -2168,16 +2210,47 @@ mod tests {
         let home = sb.join("home");
         let root = home.join(".codex").join("sessions");
         write_file_bytes(&root.join("a.jsonl"), b"{}");
-        let bad_dest = root.join("nested-backup");
-        let args: Vec<String> = [
-            "--agent", "codex",
-            "--to", bad_dest.to_str().unwrap(),
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        let err = cmd_backup(&args, &home).unwrap_err();
-        assert!(err.contains("Refusing backup dir inside session source root"));
+
+        // 1. Multi-level non-existent destination inside source root
+        let bad_nested = root.join("nested").join("deeper").join("backup");
+        let err1 = cmd_backup(
+            &["--agent".into(), "codex".into(), "--to".into(), bad_nested.to_string_lossy().into_owned()],
+            &home,
+        )
+        .unwrap_err();
+        assert!(err1.contains("Refusing backup dir inside session source root"));
+
+        // 2. Parent traversal trick (../sessions/sneaky)
+        let bad_rel = root.join("..").join("sessions").join("sneaky");
+        let err2 = cmd_backup(
+            &["--agent".into(), "codex".into(), "--to".into(), bad_rel.to_string_lossy().into_owned()],
+            &home,
+        )
+        .unwrap_err();
+        assert!(err2.contains("Refusing backup dir inside session source root"));
+
+        // 3. Unix symlinked parent (simulates macOS /var -> /private/var with non-existent child)
+        #[cfg(unix)]
+        {
+            let link_home = sb.join("symlink_home");
+            std::os::unix::fs::symlink(&home, &link_home).expect("create symlinked home");
+            let bad_via_symlink = link_home
+                .join(".codex")
+                .join("sessions")
+                .join("nonexistent-backup");
+            let err3 = cmd_backup(
+                &[
+                    "--agent".into(),
+                    "codex".into(),
+                    "--to".into(),
+                    bad_via_symlink.to_string_lossy().into_owned(),
+                ],
+                &home,
+            )
+            .unwrap_err();
+            assert!(err3.contains("Refusing backup dir inside session source root"));
+        }
+
         let _ = fs::remove_dir_all(&sb);
     }
 
