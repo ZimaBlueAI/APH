@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aph-audit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aph-core",
  "aph-policy",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "aph-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aph-audit",
  "aph-core",
@@ -22,11 +22,11 @@ dependencies = [
 
 [[package]]
 name = "aph-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "aph-detector"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aph-core",
  "aph-policy",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "aph-policy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aph-core",
 ]
