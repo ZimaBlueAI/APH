@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Privacy Hooks · ZimaBlueAI · APH v0.1 控制台原型</title>
+<style>
+  :root {
+    --bg: #FAF8F3;
+    --card: #FFFFFF;
+    --ink: #16212B;
+    --muted: #566370;
+    --bronze: #8C5826;
+    --slate: #3B668C;
+    --border: #D5CFC3;
+    --soft: #EFF3F6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #E5E2D9;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    padding: 28px 16px 56px;
+  }
+  .console-shell {
+    max-width: 780px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--ink);
+    padding: 28px 26px 32px;
+    box-shadow: 0 14px 40px rgba(22,33,43,0.12);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 18px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .brand-left { display: flex; align-items: center; gap: 14px; }
+  .brand-left svg { width: 84px; height: 42px; flex-shrink: 0; }
+  .title { font-family: Georgia, "Songti SC", serif; font-size: 22px; font-weight: 700; margin: 0; }
+  .sub { font-family: Consolas, monospace; font-size: 11px; color: var(--bronze); letter-spacing: 1.4px; margin: 3px 0 0; font-weight: 700; }
+  .badge { font-family: Consolas, monospace; font-size: 11px; background: var(--ink); color: #FAF8F3; padding: 5px 10px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+  }
+  .guard-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--slate);
+    padding: 13px 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .guard-name { font-family: Georgia, "Songti SC", serif; font-size: 14.5px; font-weight: 700; margin: 0 0 3px; }
+  .guard-desc { font-size: 12.5px; color: var(--muted); margin: 0; }
+  select.mode-sel {
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .footer-bar {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  button.copy-json {
+    background: var(--ink);
+    color: #FAF8F3;
+    border: 0;
+    border-bottom: 2.5px solid var(--bronze);
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  pre#jsonOut {
+    background: #131C24;
+    color: #E6ECF1;
+    padding: 14px;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-x: auto;
+    margin-top: 14px;
+    border: 1px solid #263440;
+  }
+</style>
+</head>
+<body>
+  <main class="console-shell">
+    <header class="head">
+      <div class="brand-left">
+        <svg viewBox="0 0 240 120" aria-hidden="true">
+          <line x1="50" y1="45" x2="80" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="40" y1="62" x2="80" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="160" y1="45" x2="190" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="160" y1="62" x2="200" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M120 12 L160 25 L160 63 C160 85 141 101 120 110 C99 101 80 85 80 63 L80 25 Z" fill="#EFF3F6" stroke="#16212B" stroke-width="2.8" stroke-linejoin="round"/>
+          <path d="M112 36 H128 V50 H142 V66 H128 V80 H112 V66 H98 V50 H112 Z" fill="#FFFFFF" stroke="#3B668C" stroke-width="2.5" stroke-linejoin="round"/>
+          <circle cx="120" cy="58" r="3" fill="#8C5826"/>
+        </svg>
+        <div>
+          <h1 class="title">Agent Privacy Hooks</h1>
+          <p class="sub">ZIMABLUEAI · APH V0.1 · INTERACTIVE CONSOLE PROTOTYPE</p>
+        </div>
+      </div>
+      <span class="badge">Privacy by Enforcement.</span>
+    </header>
+
+    <section class="grid" id="guardGrid"></section>
+
+    <div class="footer-bar">
+      <button type="button" class="copy-json" id="copyBtn">复制当前策略配置 JSON</button>
+      <span id="statusTxt" style="font-size:12.5px;color:#8C5826;font-weight:600;">交互原型 · 仅本地生成策略 JSON，不联网</span>
+    </div>
+    <pre id="jsonOut"></pre>
+  </main>
+
+<script>
+(function() {
+  var guards = [
+    { key: "location_privacy", name: "Location Privacy", desc: "未经授权的本地位置探测", val: "deny" },
+    { key: "network_identity", name: "Network Identity", desc: "本地 IP、MAC、设备网络身份", val: "deny" },
+    { key: "host_identity", name: "Host Identity", desc: "用户名、主机名及设备信息", val: "deny" },
+    { key: "credential_protection", name: "Credential Protection", desc: "SSH、API Key、Token、Cookie", val: "deny" },
+    { key: "research_data_protection", name: "Research Data Protection", desc: "原始测序数据、实验数据、商业机密", val: "deny" },
+    { key: "hard_delete_protection", name: "Hard Delete Protection", desc: "不可逆文件删除", val: "deny" },
+    { key: "external_upload_approval", name: "External Upload Approval", desc: "外部上传及诊断信息传输审批", val: "ask" },
+    { key: "hook_integrity", name: "Hook Integrity", desc: "安全规则与 Hook 修改保护", val: "deny" }
+  ];
+
+  var grid = document.getElementById("guardGrid");
+  var jsonOut = document.getElementById("jsonOut");
+  var statusTxt = document.getElementById("statusTxt");
+
+  function renderJson() {
+    var payload = {
+      project: "ZimaBlueAI/APH",
+      version: "0.1.0",
+      on_parse_error: "deny",
+      store_raw_commands: false,
+      controls: {}
+    };
+    guards.forEach(function(g) { payload.controls[g.key] = g.val; });
+    jsonOut.textContent = JSON.stringify(payload, null, 2);
+  }
+
+  guards.forEach(function(g, idx) {
+    var card = document.createElement("div");
+    card.className = "guard-card";
+    var info = document.createElement("div");
+    info.innerHTML = '<p class="guard-name">' + g.name + '</p><p class="guard-desc">' + g.desc + '</p>';
+    var sel = document.createElement("select");
+    sel.className = "mode-sel";
+    ["deny", "ask", "allow"].forEach(function(opt) {
+      var o = document.createElement("option");
+      o.value = opt;
+      o.textContent = opt.toUpperCase();
+      if (opt === g.val) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener("change", function() {
+      guards[idx].val = sel.value;
+      renderJson();
+    });
+    card.appendChild(info);
+    card.appendChild(sel);
+    grid.appendChild(card);
+  });
+
+  renderJson();
+
+  document.getElementById("copyBtn").addEventListener("click", function() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(jsonOut.textContent).then(function() {
+        statusTxt.textContent = "已复制当前策略配置 JSON ✓";
+      });
+    }
+  });
+})();
+</script>
+</body>
+</html>

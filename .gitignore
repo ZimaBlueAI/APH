@@ -1,0 +1,66 @@
+# ==============================================================================
+# Build Intermediates & Compiled Artifacts (编译中间产物与二进制)
+# ==============================================================================
+/target/
+**/target/
+Cargo.rs.bk
+*.pdb
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.a
+
+# ==============================================================================
+# Privacy, Secrets, Local Audit & Agent State (隐私、凭据、审计与本地状态)
+# ==============================================================================
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+id_ecdsa*
+credentials*.json
+*secret*
+*token*.json
+.aph/
+audit.jsonl
+*.log
+state.toml
+
+# Local agent workspaces & session histories
+.claude/
+.codex/
+.gemini/
+.cursor/
+.vscode/
+.idea/
+sessions/
+rollout-*.jsonl
+
+# Protected research / clinical datasets (never commit)
+raw_genomic_data/
+patient_records/
+protected_research/
+*.fastq
+*.fastq.gz
+*.bam
+*.cram
+*.vcf
+*.vcf.gz
+
+# ==============================================================================
+# OS & Editor Temp Files
+# ==============================================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
+*.swp
+*~

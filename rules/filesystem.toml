@@ -1,0 +1,6 @@
+# Hard delete (direct + indirect) & hook tampering rules
+[rule]
+id = "FS-001"
+hook = "block-hard-delete"
+category = "filesystem"
+note = "Blocks shell rm/Remove-Item/find -delete AND indirect python/node file removal; ignores self-signed RM-AUTHORIZED."

@@ -1,0 +1,6 @@
+# Network, telemetry, and diagnostic upload rules
+[rule]
+id = "UPLOAD-001"
+hook = "block-unapproved-upload"
+category = "network"
+triggers = "/feedback,diagnostic log,curl -F,curl --upload-file,scp,rsync,aws s3 cp,sentry.io"

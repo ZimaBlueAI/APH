@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/aph-core",
+    "crates/aph-policy",
+    "crates/aph-detector",
+    "crates/aph-audit",
+    "crates/aph-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["BENM(Binxiao Feng) (c) ZimaBlueAI"]

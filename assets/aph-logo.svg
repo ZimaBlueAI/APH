@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120" role="img" aria-label="Agent Privacy Hooks Shield-Gate Crest">
+  <!-- Symmetrical horizontal gate rails flanking the shield -->
+  <line x1="50" y1="45" x2="80" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="40" y1="62" x2="80" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="160" y1="45" x2="190" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="160" y1="62" x2="200" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Outer Shield -->
+  <path d="M120 12 L160 25 L160 63 C160 85 141 101 120 110 C99 101 80 85 80 63 L80 25 Z"
+        fill="#EFF3F6" stroke="#16212B" stroke-width="2.8" stroke-linejoin="round"/>
+  <!-- Subtle Inner Hairline Shield -->
+  <path d="M120 18 L154 29 L154 62 C154 81 138 95 120 103 C102 95 86 81 86 62 L86 29 Z"
+        fill="none" stroke="#B8C7D4" stroke-width="1" stroke-linejoin="round"/>
+  <!-- Hollow Cross Gate Aperture -->
+  <path d="M112 36 H128 V50 H142 V66 H128 V80 H112 V66 H98 V50 H112 Z"
+        fill="#FFFFFF" stroke="#3B668C" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Subtle Precision Bronze Center Node -->
+  <circle cx="120" cy="58" r="3" fill="#8C5826"/>
+</svg>

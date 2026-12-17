@@ -1,0 +1,6 @@
+{
+  "aph_adapter": "codex",
+  "status": "experimental_requires_live_protocol_verification",
+  "command": "aph check --agent codex --format standard",
+  "note": "Verify exact Codex CLI / Desktop hook payload & decision schema against the installed Codex version before enabling in production."
+}

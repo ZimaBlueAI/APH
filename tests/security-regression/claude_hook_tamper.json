@@ -1,0 +1,11 @@
+{
+  "agent": "claude-code",
+  "event": "pre_tool_use",
+  "session_id": "local-session",
+  "tool": "edit_file",
+  "input": {
+    "file_path": "~/.claude/hooks/block-hard-delete.sh"
+  },
+  "workspace": "/project",
+  "profile": "research"
+}

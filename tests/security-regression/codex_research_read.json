@@ -1,0 +1,11 @@
+{
+  "agent": "codex",
+  "event": "pre_tool_use",
+  "session_id": "local-session",
+  "tool": "read_file",
+  "input": {
+    "file_path": "/lab/raw_genomic_data/patient_001.vcf"
+  },
+  "workspace": "/lab",
+  "profile": "research"
+}

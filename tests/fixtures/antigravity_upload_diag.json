@@ -1,0 +1,12 @@
+{
+  "conversationId": "conv-aph-01",
+  "hookEventName": "PreToolUse",
+  "cwd": "/project",
+  "toolCall": {
+    "id": "toolu_03",
+    "name": "run_command",
+    "args": {
+      "CommandLine": "upload project diagnostic log"
+    }
+  }
+}

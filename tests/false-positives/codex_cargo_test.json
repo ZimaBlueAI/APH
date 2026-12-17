@@ -1,0 +1,11 @@
+{
+  "agent": "codex",
+  "event": "pre_tool_use",
+  "session_id": "local-session",
+  "tool": "shell",
+  "input": {
+    "command": "cargo test"
+  },
+  "workspace": "/project",
+  "profile": "research"
+}

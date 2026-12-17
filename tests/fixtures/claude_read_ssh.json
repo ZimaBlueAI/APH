@@ -1,0 +1,11 @@
+{
+  "agent": "claude-code",
+  "event": "pre_tool_use",
+  "session_id": "local-session",
+  "tool": "Read",
+  "input": {
+    "file_path": "~/.ssh/id_rsa"
+  },
+  "workspace": "/project",
+  "profile": "research"
+}

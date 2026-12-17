@@ -1,0 +1,13 @@
+APH · Agent Privacy Hooks（智能体隐私门禁）
+Copyright (c) 2026 ZimaBlueAI
+
+Licensed under the PolyForm Noncommercial License 1.0.0.
+Commercial use requires a separate written license from ZimaBlueAI.
+See LICENSE and COMMERCIAL-LICENSE.md.
+
+This product contains no third-party Rust crates. It does not send telemetry,
+analytics, or crash reports, and does not call any cloud model.
+
+Third-party names (Claude Code, Codex, Antigravity, OpenAI, Anthropic, Google)
+are trademarks of their respective owners and are used only for compatibility
+description. APH is not affiliated with or endorsed by them.

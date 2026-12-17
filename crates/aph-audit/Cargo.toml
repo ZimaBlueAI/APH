@@ -1,0 +1,11 @@
+[package]
+name = "aph-audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Minimal, redacted local JSONL audit writer for Agent Privacy Hooks"
+
+[dependencies]
+aph-core = { path = "../aph-core" }
+aph-policy = { path = "../aph-policy" }

@@ -1,0 +1,6 @@
+# Identity & fingerprint probe rules (inherited & expanded from block-system-settings.sh)
+[rule]
+id = "PRIVACY-001"
+hook = "block-system-settings"
+category = "identity"
+keywords = "tzutil,Get-TimeZone,Get-WinHomeLocation,ifconfig.me,ipinfo.io,ipconfig,getmac,systeminfo,hostname,whoami,winhttp"

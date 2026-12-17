@@ -1,0 +1,137 @@
+<p align="center"><img src="assets/aph-logo.svg" width="200" alt="APH logo"></p>
+
+<h1 align="center">APH · Agent Privacy Hooks</h1>
+
+<p align="center">
+  <strong>智能体隐私门禁</strong> · ZimaBlueAI · <code>Privacy by Enforcement.</code>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ZimaBlueAI/APH/stargazers"><img src="https://img.shields.io/github/stars/ZimaBlueAI/APH?style=flat-square&color=8C5826" alt="GitHub Stars"></a>
+  <a href="https://github.com/ZimaBlueAI/APH/network/members"><img src="https://img.shields.io/github/forks/ZimaBlueAI/APH?style=flat-square&color=3B668C" alt="GitHub Forks"></a>
+  <a href="https://github.com/ZimaBlueAI/APH/releases"><img src="https://img.shields.io/github/v/tag/ZimaBlueAI/APH?style=flat-square&label=release&color=16212B" alt="Release Tag"></a>
+  <a href="https://github.com/ZimaBlueAI/APH/actions"><img src="https://img.shields.io/github/actions/workflow/status/ZimaBlueAI/APH/ci.yml?style=flat-square&label=CI" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm_NC_1.0_%2B_Commercial-8C5826?style=flat-square" alt="License"></a>
+  <img src="https://img.shields.io/badge/Rust-%23!%5Bforbid(unsafe__code)%5D-16212B?style=flat-square" alt="Pure Safe Rust">
+</p>
+
+## 一句话描述
+
+APH 是运行在本机的 AI 编程智能体执行门禁：在 Claude Code、Codex、Antigravity 等 Agent 调用工具之前，由一个纯安全 Rust 程序按 TOML 策略强制判定 `ALLOW / ASK / DENY`，拦截身份与位置探测、凭证读取、科研数据访问、硬删除和安全配置篡改，并对后台会话与 Goal 续跑做只读巡检。全程本地运行，不联网，不调用模型，不保存原始命令。
+
+> English: APH enforces local privacy and safety policy *before* AI coding agents run tools. A single Pure Safe Rust binary (`#![forbid(unsafe_code)]`, zero external crates), shared by thin adapters for Claude Code, Codex and Antigravity, decides allow / ask / deny, keeps a redacted local audit trail, and inspects background sessions — offline, model-free, telemetry-free.
+
+### 名称释义
+
+- **Agent**：保护对象是会自行调用工具的 AI 编程智能体，而不是人类终端会话。
+- **Privacy**：首要目标是身份、凭证、科研数据与商业机密不被意外探测或外泄。
+- **Hooks**：实现位置在 Agent 的工具调用钩子上，规则由程序执行，不依赖模型自觉遵守提示词。
+- **中文名「智能体隐私门禁」**：门禁意味着在动作发生前落闸，而不是事后追查。
+
+它是 **Agent Privacy Guard** 路线中的第一阶段（Layer 2：工具调用门禁）。
+
+<p align="center"><img src="assets/aph-architecture.svg" width="560" alt="APH architecture"></p>
+
+## 「道高一尺」v1 → v2 防御升级与参考包装器
+
+从单机 Shell 脚本 [`block-system-settings.sh`](hooks/legacy-upgraded/block-system-settings-v2.sh) 与 [`block-hard-delete.sh`](hooks/legacy-upgraded/block-hard-delete-v2.sh) 升级而来，专门补齐间接绕过与自身泄密漏洞（严格限定为本地防御性隐私保护，**不提供**地理位置伪造或服务商合规绕过）：
+
+| 维度 | v1 单机脚本 | v2 APH Pure Safe Rust 引擎 |
+|---|---|---|
+| 身份/系统探测 (`PRIVACY-001`) | 匹配直接 Shell 关键字 | 新增拦截 `python/node/pwsh/.NET` 间接探针（`socket.gethostname`、`uuid.getnode`、`[timezoneinfo]`、注册表查询）及 `Read/view_file` 读取 `/etc/machine-id`、`/etc/hostname` |
+| 硬删除拦截 (`FS-001`) | 分段匹配 `rm`/`Remove-Item`，存在 `RM-AUTHORIZED` 文本口子 | 新增拦截 `python/node/perl/ruby` 间接删文件、`git clean -f`、`git reset --hard`、`truncate -s 0`、`dd of=`；**移除可被 Agent 自签的逃生字符串** |
+| 审计日志 (`Audit Guard`) | 追加原始 `$cmd`（可能二次泄露密钥） | `store_raw_commands = false`，仅记时间戳、规则编号、工具名与裁决 |
+| 异常兜底 | 缺 `jq` 回退原始文本，部分异常易放行 | 明确 **Fail-closed**（`on_parse_error = "deny"`，>2 MiB 载荷拒绝） |
+
+## MVP v0.1 范围
+
+| 模块 | 优先级 | 功能 |
+|---|---|---|
+| Identity Guard | P0 | 拦截未经授权的身份、位置及设备信息探测 |
+| Credential Guard | P0 | 保护 SSH Key、API Key、Token、Cookie |
+| Research Guard | P0 | 保护科研数据及商业机密目录 |
+| Operation Guard | P0 | 硬删除、不可逆清理与解释器间接删除拦截 |
+| Hook Integrity | P0 | 防止 Agent 修改安全策略与 Hook 配置 |
+| Audit Guard | P0 | 本地脱敏审计，默认不存原始命令与载荷 |
+| Network Guard | P1 | 未授权联网与文件上传审批 |
+| Session Guard | P1 | 后台会话与 Goal 续跑只读巡检（`aph session`，三端） |
+| Content DLP | P2 | 工具输出中的密钥脱敏（`aph sanitize`） |
+
+## 统一命令
+
+```bash
+aph doctor                          # 检测已安装的 Agent 与 Hook 能力
+aph install --agent claude-code     # 安装预览（默认干跑，--apply 才写入）
+aph install --agent codex
+aph install --agent antigravity
+aph status                          # 当前策略与九个模块状态
+aph profile use research            # 切换策略：default | commercial | research | strict
+aph audit --today                   # 本地脱敏审计
+aph test --all                      # 九类安全测试
+aph verify                          # 策略与 Hook 文件完整性校验
+aph session --agent all             # 三端后台会话巡检（Codex 额外统计 goal 触发与额度超限）
+aph uninstall                       # 卸载预览（--apply 执行）
+
+# 由 Agent Hook 调用
+aph check --agent claude-code|codex|antigravity   # PreToolUse 门禁，stdin 读 JSON
+aph sanitize                                      # PostToolUse 输出脱敏
+```
+
+## 在 Claude Code、Antigravity 与 Codex 中使用
+
+| 客户端 | PreToolUse | SessionStart | PostToolUse | 协议状态 |
+|---|---|---|---|---|
+| Claude Code | `aph check --agent claude-code` | `aph session --agent all` | — | 已按 `hookSpecificOutput` 契约实现 |
+| Antigravity | `aph check --agent antigravity` | `aph session --format antigravity` | `aph sanitize` | 已按 `hooks.json` camelCase 契约实现 |
+| Codex | `aph check --agent codex --format standard` | — | — | 需在当前 Codex 版本上实测 Hook 协议 |
+
+配置示例分别见 [`adapters/claude-code`](adapters/claude-code/README.md)、[`adapters/antigravity`](adapters/antigravity/README.md)、[`adapters/codex`](adapters/codex/README.md)。原有的 `~/.claude/hooks/block-hard-delete.sh` 与 `block-system-settings.sh` 不会被修改，可与 APH 并存。
+
+## 后台会话巡检
+
+[`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，扩展到 Claude Code 与 Antigravity。
+
+## 核心工程约束
+
+- Pure Safe Rust，所有 crate 启用 `#![forbid(unsafe_code)]`，零第三方 crate。
+- Windows、macOS、Linux 原生二进制，不依赖 Python、Node.js 或 `jq`。
+- 不调用云端模型，不发送 Telemetry、Analytics 或 Crash Report。
+- 不保存原始命令及敏感内容；不使用 Agent 能自行生成的字符串作为授权凭证。
+- 不修改用户原有 Hook；安装与卸载默认干跑。
+- 不伪造地理位置、账户身份，不绕过服务商的合规检查。
+- 明确区分 Hook 级防护（Layer 2）与操作系统级隔离（Layer 3）。
+
+## 许可
+
+**非商业免费，商业使用须申请授权。**
+
+- 非商业使用：[PolyForm Noncommercial License 1.0.0](LICENSE)，适用于个人、学校、公共科研机构与非营利组织。
+- 商业使用：须事先取得 ZimaBlueAI 书面授权，申请方式见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。
+
+> 因含商业使用限制，本项目属于「源码可得（source-available）」而非 OSI 定义的开源许可。
+
+## 引用与社区（Citation, Stars & Forks）
+
+欢迎 Star、Fork 规则库或提交误报/漏报样本（见 [CONTRIBUTING.md](CONTRIBUTING.md)）。仓库内已包含标准 [`CITATION.cff`](CITATION.cff)，GitHub 右侧栏会自动生成引用卡片；BibTeX 示例：
+
+```bibtex
+@software{ZimaBlueAI_APH_2026,
+  author       = {Feng, Binxiao (BENM) and ZimaBlueAI},
+  title        = {{APH: Agent Privacy Hooks (Privacy by Enforcement)}},
+  year         = {2026},
+  month        = {12},
+  version      = {0.1.0},
+  url          = {https://github.com/ZimaBlueAI/APH},
+  license      = {PolyForm-Noncommercial-1.0.0}
+}
+```
+
+<p align="center">
+  <a href="https://star-history.com/#ZimaBlueAI/APH&Date">
+    <img src="https://api.star-history.com/svg?repos=ZimaBlueAI/APH&type=Date" alt="Star History Chart" width="560">
+  </a>
+</p>
+
+## 当前交付边界
+
+v0.1 引擎、策略、审计、三端适配示例、`aph session` 与控制台原型已在本地编译并通过测试。Codex 与 Antigravity 的实机 Hook 协议仍需在目标版本上逐一实测。APH 是防止意外访问与意外泄露的门禁；必须保证不出本地的数据，仍需操作系统隔离与本地推理作为最终边界。

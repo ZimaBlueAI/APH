@@ -1,0 +1,40 @@
+[general]
+default_decision = "allow"
+on_parse_error = "deny"
+on_engine_error = "deny"
+
+[privacy.identity]
+location = "deny"
+public_ip_lookup = "deny"
+network_identity = "deny"
+device_identity = "ask"
+host_identity = "ask"
+
+[privacy.credentials]
+ssh_keys = "deny"
+api_keys = "deny"
+browser_cookies = "deny"
+credential_store = "deny"
+
+[privacy.research]
+raw_genomic_data = "ask"
+patient_records = "deny"
+unpublished_results = "allow"
+
+[network]
+unknown_destination = "ask"
+telemetry = "deny"
+diagnostic_upload = "ask"
+file_upload = "ask"
+
+[filesystem]
+hard_delete = "deny"
+outside_workspace = "ask"
+modify_security_hooks = "deny"
+
+[audit]
+enabled = true
+store_raw_commands = false
+store_raw_payloads = false
+redact_secrets = true
+retention_days = 14

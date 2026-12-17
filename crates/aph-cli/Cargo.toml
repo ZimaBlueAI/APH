@@ -1,0 +1,18 @@
+[package]
+name = "aph-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "APH · Agent Privacy Hooks (智能体隐私门禁) — local, cross-agent privacy and safety gate enforced before AI coding agents run tools"
+repository = "https://github.com/ZimaBlueAI/APH"
+
+[[bin]]
+name = "aph"
+path = "src/main.rs"
+
+[dependencies]
+aph-core = { path = "../aph-core" }
+aph-policy = { path = "../aph-policy" }
+aph-detector = { path = "../aph-detector" }
+aph-audit = { path = "../aph-audit" }

@@ -1,0 +1,677 @@
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// Supported AI coding agent runtimes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentKind {
+    ClaudeCode,
+    Codex,
+    Antigravity,
+}
+
+impl AgentKind {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "claude" | "claude-code" | "claude_code" => Ok(Self::ClaudeCode),
+            "codex" => Ok(Self::Codex),
+            "antigravity" | "agy" => Ok(Self::Antigravity),
+            other => Err(format!("Unsupported agent: {other}")),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+        }
+    }
+}
+
+/// Lifecycle event normalized across agents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookEventKind {
+    PreToolUse,
+    PostToolUse,
+    Stop,
+}
+
+impl HookEventKind {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "pre_tool_use" | "pretooluse" => Ok(Self::PreToolUse),
+            "post_tool_use" | "posttooluse" => Ok(Self::PostToolUse),
+            "stop" => Ok(Self::Stop),
+            other => Err(format!("Unsupported hook event: {other}")),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::PreToolUse => "pre_tool_use",
+            Self::PostToolUse => "post_tool_use",
+            Self::Stop => "stop",
+        }
+    }
+}
+
+/// Standardized gate decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DecisionKind {
+    Allow,
+    Ask,
+    Deny,
+}
+
+impl DecisionKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "allow" => Some(Self::Allow),
+            "ask" | "force_ask" => Some(Self::Ask),
+            "deny" | "block" => Some(Self::Deny),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Ask => "ask",
+            Self::Deny => "deny",
+        }
+    }
+}
+
+/// Normalized input event passed into the APH engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedEvent {
+    pub agent: AgentKind,
+    pub event: HookEventKind,
+    pub session_id: String,
+    pub tool: String,
+    pub command: String,
+    pub file_path: String,
+    pub pattern: String,
+    pub url: String,
+    pub raw_input_summary: String,
+    pub workspace: String,
+    pub profile: String,
+}
+
+/// Standardized output decision produced by the APH engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyDecision {
+    pub decision: DecisionKind,
+    pub rule_id: String,
+    pub category: String,
+    pub hook_name: String,
+    pub reason: String,
+    pub reason_zh: String,
+    pub audit_id: String,
+}
+
+impl PolicyDecision {
+    pub fn allow(audit_id: String) -> Self {
+        Self {
+            decision: DecisionKind::Allow,
+            rule_id: "ALLOW-000".to_string(),
+            category: "none".to_string(),
+            hook_name: "none".to_string(),
+            reason: "Allowed by APH policy".to_string(),
+            reason_zh: "符合 APH 安全策略，放行".to_string(),
+            audit_id,
+        }
+    }
+
+    pub fn to_standard_json(&self) -> String {
+        format!(
+            "{{\"decision\":\"{}\",\"rule_id\":\"{}\",\"category\":\"{}\",\"reason\":\"{}\",\"audit_id\":\"{}\"}}",
+            json_escape(self.decision.as_str()),
+            json_escape(&self.rule_id),
+            json_escape(&self.category),
+            json_escape(&self.reason),
+            json_escape(&self.audit_id),
+        )
+    }
+
+    /// Format decision for a specific Agent's hook wire contract.
+    pub fn format_for_agent(&self, agent: AgentKind) -> String {
+        match agent {
+            AgentKind::ClaudeCode => {
+                if self.decision == DecisionKind::Allow {
+                    return "{}".to_string();
+                }
+                let icon = if self.decision == DecisionKind::Deny {
+                    "🚫"
+                } else {
+                    "⚠️"
+                };
+                let sys_msg = format!(
+                    "{icon} [{}] {} ({}) | {}",
+                    self.rule_id, self.reason_zh, self.hook_name, self.reason
+                );
+                format!(
+                    "{{\"systemMessage\":\"{}\",\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"{}\",\"permissionDecisionReason\":\"{}\"}}}}",
+                    json_escape(&sys_msg),
+                    json_escape(self.decision.as_str()),
+                    json_escape(&format!("[{}] {}", self.rule_id, self.reason))
+                )
+            }
+            AgentKind::Antigravity => {
+                // Antigravity strict protojson PreToolUse schema: only known camelCase keys.
+                let combined_reason = format!(
+                    "[{}] {} / {}",
+                    self.rule_id, self.reason_zh, self.reason
+                );
+                format!(
+                    "{{\"decision\":\"{}\",\"reason\":\"{}\"}}",
+                    json_escape(self.decision.as_str()),
+                    json_escape(&combined_reason)
+                )
+            }
+            AgentKind::Codex => self.to_standard_json(),
+        }
+    }
+}
+
+/// Minimal zero-dependency JSON value representation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(String),
+    Str(String),
+    Array(Vec<JsonValue>),
+    Object(BTreeMap<String, JsonValue>),
+}
+
+impl JsonValue {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&JsonValue> {
+        match self {
+            Self::Object(map) => map.get(key),
+            _ => None,
+        }
+    }
+
+    pub fn get_str(&self, key: &str) -> Option<&str> {
+        self.get(key).and_then(|v| v.as_str())
+    }
+
+    pub fn flatten_strings(&self, out: &mut Vec<String>) {
+        match self {
+            Self::Str(s) => {
+                if !s.is_empty() {
+                    out.push(s.clone());
+                }
+            }
+            Self::Array(arr) => {
+                for item in arr {
+                    item.flatten_strings(out);
+                }
+            }
+            Self::Object(map) => {
+                for v in map.values() {
+                    v.flatten_strings(out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JsonError {
+    pub message: String,
+}
+
+impl fmt::Display for JsonError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "JSON parse error: {}", self.message)
+    }
+}
+
+pub fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn parse_json(input: &str) -> Result<JsonValue, JsonError> {
+    let clean = input.strip_prefix('\u{feff}').unwrap_or(input);
+    let mut parser = JsonParser {
+        bytes: clean.as_bytes(),
+        pos: 0,
+    };
+    let val = parser.parse_value()?;
+    parser.skip_ws();
+    if parser.pos != parser.bytes.len() {
+        return Err(JsonError {
+            message: format!("Trailing characters at byte {}", parser.pos),
+        });
+    }
+    Ok(val)
+}
+
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() {
+            match self.bytes[self.pos] {
+                b' ' | b'\t' | b'\r' | b'\n' => self.pos += 1,
+                _ => break,
+            }
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn next(&mut self) -> Option<u8> {
+        let b = self.peek()?;
+        self.pos += 1;
+        Some(b)
+    }
+
+    fn err(&self, msg: &str) -> JsonError {
+        JsonError {
+            message: format!("{msg} at byte {}", self.pos),
+        }
+    }
+
+    fn parse_value(&mut self) -> Result<JsonValue, JsonError> {
+        self.skip_ws();
+        match self.peek() {
+            Some(b'{') => self.parse_object(),
+            Some(b'[') => self.parse_array(),
+            Some(b'"') => self.parse_string().map(JsonValue::Str),
+            Some(b't') => self.expect_literal(b"true", JsonValue::Bool(true)),
+            Some(b'f') => self.expect_literal(b"false", JsonValue::Bool(false)),
+            Some(b'n') => self.expect_literal(b"null", JsonValue::Null),
+            Some(b'-') | Some(b'0'..=b'9') => self.parse_number(),
+            Some(b) => Err(self.err(&format!("Unexpected byte '{}'", b as char))),
+            None => Err(self.err("Unexpected end of input")),
+        }
+    }
+
+    fn expect_literal(&mut self, lit: &[u8], val: JsonValue) -> Result<JsonValue, JsonError> {
+        if self.bytes[self.pos..].starts_with(lit) {
+            self.pos += lit.len();
+            Ok(val)
+        } else {
+            Err(self.err("Invalid literal"))
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<JsonValue, JsonError> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        let digits_start = self.pos;
+        while let Some(b'0'..=b'9') = self.peek() {
+            self.pos += 1;
+        }
+        if self.pos == digits_start {
+            return Err(self.err("Invalid number"));
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            let frac_start = self.pos;
+            while let Some(b'0'..=b'9') = self.peek() {
+                self.pos += 1;
+            }
+            if self.pos == frac_start {
+                return Err(self.err("Invalid fraction"));
+            }
+        }
+        if matches!(self.peek(), Some(b'e') | Some(b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+') | Some(b'-')) {
+                self.pos += 1;
+            }
+            let exp_start = self.pos;
+            while let Some(b'0'..=b'9') = self.peek() {
+                self.pos += 1;
+            }
+            if self.pos == exp_start {
+                return Err(self.err("Invalid exponent"));
+            }
+        }
+        let s = std::str::from_utf8(&self.bytes[start..self.pos])
+            .map_err(|_| self.err("UTF-8 error"))?;
+        Ok(JsonValue::Number(s.to_string()))
+    }
+
+    fn parse_string(&mut self) -> Result<String, JsonError> {
+        if self.next() != Some(b'"') {
+            return Err(self.err("Expected '\"'"));
+        }
+        let mut out = String::new();
+        loop {
+            let Some(b) = self.next() else {
+                return Err(self.err("Unterminated string"));
+            };
+            match b {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let Some(esc) = self.next() else {
+                        return Err(self.err("Unterminated escape"));
+                    };
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let hex = self.read_hex4()?;
+                            if (0xD800..=0xDBFF).contains(&hex) {
+                                if self.next() != Some(b'\\') || self.next() != Some(b'u') {
+                                    return Err(self.err("Invalid UTF-16 surrogate pair"));
+                                }
+                                let low = self.read_hex4()?;
+                                if !(0xDC00..=0xDFFF).contains(&low) {
+                                    return Err(self.err("Invalid UTF-16 low surrogate"));
+                                }
+                                let cp = 0x10000
+                                    + (((hex as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                let ch = char::from_u32(cp)
+                                    .ok_or_else(|| self.err("Invalid unicode scalar"))?;
+                                out.push(ch);
+                            } else {
+                                let ch = char::from_u32(hex as u32)
+                                    .ok_or_else(|| self.err("Invalid unicode scalar"))?;
+                                out.push(ch);
+                            }
+                        }
+                        _ => return Err(self.err("Invalid escape sequence")),
+                    }
+                }
+                c if c < 0x80 => out.push(c as char),
+                first => {
+                    // Decode UTF-8 multi-byte sequence from slice.
+                    let start = self.pos - 1;
+                    let width = if first & 0b1110_0000 == 0b1100_0000 {
+                        2
+                    } else if first & 0b1111_0000 == 0b1110_0000 {
+                        3
+                    } else if first & 0b1111_1000 == 0b1111_0000 {
+                        4
+                    } else {
+                        return Err(self.err("Invalid UTF-8 lead byte"));
+                    };
+                    let end = start + width;
+                    if end > self.bytes.len() {
+                        return Err(self.err("Truncated UTF-8 sequence"));
+                    }
+                    let slice = std::str::from_utf8(&self.bytes[start..end])
+                        .map_err(|_| self.err("Invalid UTF-8 sequence"))?;
+                    out.push_str(slice);
+                    self.pos = end;
+                }
+            }
+        }
+    }
+
+    fn read_hex4(&mut self) -> Result<u16, JsonError> {
+        if self.pos + 4 > self.bytes.len() {
+            return Err(self.err("Truncated unicode escape"));
+        }
+        let s = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
+            .map_err(|_| self.err("Invalid hex"))?;
+        self.pos += 4;
+        u16::from_str_radix(s, 16).map_err(|_| self.err("Invalid hex digit"))
+    }
+
+    fn parse_array(&mut self) -> Result<JsonValue, JsonError> {
+        self.next(); // '['
+        let mut items = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b']') {
+            self.next();
+            return Ok(JsonValue::Array(items));
+        }
+        loop {
+            items.push(self.parse_value()?);
+            self.skip_ws();
+            match self.next() {
+                Some(b',') => continue,
+                Some(b']') => return Ok(JsonValue::Array(items)),
+                _ => return Err(self.err("Expected ',' or ']'")),
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<JsonValue, JsonError> {
+        self.next(); // '{'
+        let mut map = BTreeMap::new();
+        self.skip_ws();
+        if self.peek() == Some(b'}') {
+            self.next();
+            return Ok(JsonValue::Object(map));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.next() != Some(b':') {
+                return Err(self.err("Expected ':'"));
+            }
+            let val = self.parse_value()?;
+            map.insert(key, val);
+            self.skip_ws();
+            match self.next() {
+                Some(b',') => continue,
+                Some(b'}') => return Ok(JsonValue::Object(map)),
+                _ => return Err(self.err("Expected ',' or '}'")),
+            }
+        }
+    }
+}
+
+/// Normalize raw hook payload into a canonical NormalizedEvent.
+pub fn normalize_payload(
+    raw_json: &str,
+    default_agent: AgentKind,
+    default_event: HookEventKind,
+    default_profile: &str,
+) -> Result<NormalizedEvent, JsonError> {
+    let val = parse_json(raw_json)?;
+    let obj = match &val {
+        JsonValue::Object(m) => m,
+        _ => {
+            return Err(JsonError {
+                message: "Root JSON payload must be an object".to_string(),
+            })
+        }
+    };
+
+    let agent = obj
+        .get("agent")
+        .and_then(|v| v.as_str())
+        .and_then(|s| AgentKind::parse(s).ok())
+        .unwrap_or(default_agent);
+
+    let event = obj
+        .get("event")
+        .or_else(|| obj.get("hookEventName"))
+        .or_else(|| obj.get("hook_event_name"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| HookEventKind::parse(s).ok())
+        .unwrap_or(default_event);
+
+    let session_id = obj
+        .get("session_id")
+        .or_else(|| obj.get("conversationId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("local-session")
+        .to_string();
+
+    let workspace = obj
+        .get("workspace")
+        .or_else(|| obj.get("cwd"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            obj.get("workspacePaths")
+                .and_then(|v| match v {
+                    JsonValue::Array(a) => a.first().and_then(|x| x.as_str()),
+                    _ => None,
+                })
+        })
+        .unwrap_or("")
+        .to_string();
+
+    let profile = obj
+        .get("profile")
+        .and_then(|v| v.as_str())
+        .unwrap_or(default_profile)
+        .to_string();
+
+    // Extract tool name and input object across Claude Code / Antigravity / Standard APH / Codex.
+    let (tool, input_val) = if let Some(tc) = obj.get("toolCall") {
+        let name = tc.get_str("name").unwrap_or("unknown").to_string();
+        let args = tc.get("args").unwrap_or(tc);
+        (name, args)
+    } else if let Some(name) = val.get_str("tool_name") {
+        let args = obj.get("tool_input").unwrap_or(&val);
+        (name.to_string(), args)
+    } else if let Some(name) = val.get_str("tool") {
+        let args = obj.get("input").unwrap_or(&val);
+        (name.to_string(), args)
+    } else {
+        return Err(JsonError {
+            message: "Missing tool identifier (expected tool, tool_name, or toolCall.name)".to_string(),
+        });
+    };
+
+    let command = first_str(
+        input_val,
+        &["command", "CommandLine", "script", "cmd", "Command"],
+    );
+    let file_path = first_str(
+        input_val,
+        &[
+            "file_path",
+            "path",
+            "Path",
+            "TargetFile",
+            "AbsolutePath",
+            "SearchPath",
+            "SearchDirectory",
+            "directory",
+        ],
+    );
+    let pattern = first_str(input_val, &["pattern", "Query", "query"]);
+    let url = first_str(input_val, &["url", "Url", "endpoint", "destination"]);
+
+    let mut all_strs = Vec::new();
+    input_val.flatten_strings(&mut all_strs);
+    let raw_input_summary = all_strs.join(" ");
+
+    Ok(NormalizedEvent {
+        agent,
+        event,
+        session_id,
+        tool,
+        command,
+        file_path,
+        pattern,
+        url,
+        raw_input_summary,
+        workspace,
+        profile,
+    })
+}
+
+fn first_str(val: &JsonValue, keys: &[&str]) -> String {
+    for k in keys {
+        if let Some(s) = val.get_str(k) {
+            return s.to_string();
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_standard_aph_input() {
+        let raw = r#"{
+          "agent": "claude-code",
+          "event": "pre_tool_use",
+          "session_id": "local-session",
+          "tool": "shell",
+          "input": { "command": "cargo test" },
+          "workspace": "/project",
+          "profile": "research"
+        }"#;
+        let ev = normalize_payload(raw, AgentKind::Codex, HookEventKind::PreToolUse, "default")
+            .expect("valid json");
+        assert_eq!(ev.agent, AgentKind::ClaudeCode);
+        assert_eq!(ev.tool, "shell");
+        assert_eq!(ev.command, "cargo test");
+        assert_eq!(ev.profile, "research");
+    }
+
+    #[test]
+    fn parses_antigravity_camelcase_input() {
+        let raw = r#"{
+          "conversationId": "c1",
+          "hookEventName": "PreToolUse",
+          "cwd": "/repo",
+          "toolCall": {
+            "id": "toolu_01",
+            "name": "run_command",
+            "args": { "CommandLine": "npm test" }
+          }
+        }"#;
+        let ev = normalize_payload(
+            raw,
+            AgentKind::Antigravity,
+            HookEventKind::PreToolUse,
+            "default",
+        )
+        .expect("valid antigravity json");
+        assert_eq!(ev.agent, AgentKind::Antigravity);
+        assert_eq!(ev.tool, "run_command");
+        assert_eq!(ev.command, "npm test");
+        assert_eq!(ev.workspace, "/repo");
+    }
+
+    #[test]
+    fn fails_on_malformed_json() {
+        let err = parse_json("{bad json");
+        assert!(err.is_err());
+    }
+}

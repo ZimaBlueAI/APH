@@ -1,0 +1,6 @@
+# Protected scientific & clinical data rules
+[rule]
+id = "RESEARCH-001"
+hook = "block-sensitive-read"
+category = "research"
+paths = "raw_genomic_data,patient_records,protected_research,.fastq,.vcf,.bam,.cram,unpublished_results"

@@ -1,0 +1,9 @@
+[package]
+name = "aph-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Core event/decision types and zero-dependency std JSON parser/serializer"
+
+[dependencies]
