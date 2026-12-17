@@ -84,6 +84,12 @@ bash ./scripts/install.sh
 
   默认编译 `--release`，安装到 `~/.aph/bin/aph`，自动在 `~/.zshrc`（macOS）或既有 `~/.bashrc` / `~/.bash_profile` / `~/.profile` 写入受标记管理的 `PATH` 块（如存在 `~/.local/bin` 还会额外建立软链接）。当前终端执行 `source ~/.zshrc`（或重开终端）后即可随处调用 `aph`。
 
+- **零编译预构建包一键部署（无需目标机安装 Rust，如 VOLC / 昇腾 / 服务器 / 实验机）**：
+  从 GitHub Release 下载对应架构压缩包后解压运行 `deploy.ps1`（Windows）或 `bash ./deploy.sh`（Linux / macOS），或直接运行引导脚本自动识别架构并校验 SHA-256：
+  - Linux / macOS：`bash ./scripts/bootstrap-install.sh --tag v0.2.0`
+  - Windows：`powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-install.ps1 -Tag v0.2.0`
+  - 多架构打包（x86_64 / ARM64 / musl / Apple Silicon / Intel / Surface Pro 11）与全平台 Release 收集流程见 [`docs/BUILD-MATRIX.md`](docs/BUILD-MATRIX.md)。
+
 - **卸载（默认干跑预览，加 `-Confirm` / `--confirm` 执行）**：
 
 ```powershell
