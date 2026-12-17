@@ -101,12 +101,13 @@ aph sanitize                                      # PostToolUse 输出脱敏
 - 不伪造地理位置、账户身份，不绕过服务商的合规检查。
 - 明确区分 Hook 级防护（Layer 2）与操作系统级隔离（Layer 3）。
 
-## 许可
+## 许可（中英双语 · 支持中美法律）
 
-**非商业免费，商业使用须申请授权。**
+**非商业免费，商业使用须申请书面授权；完整 [`LICENSE`](LICENSE) 与 [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) 均提供中英双语文本，并同时支持中华人民共和国法律与中国法管辖条款，以及美国联邦版权法（`17 U.S.C.`）与特拉华州法域条款：**
 
-- 非商业使用：[PolyForm Noncommercial License 1.0.0](LICENSE)，适用于个人、学校、公共科研机构与非营利组织。
-- 商业使用：须事先取得 ZimaBlueAI 书面授权，申请方式见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。
+- **非商业使用**：[PolyForm Noncommercial License 1.0.0](LICENSE)，适用于个人、高校、公共科研机构与非营利组织。
+- **商业使用**：须事先取得 ZimaBlueAI 书面授权（提供中国法 PRC 合同文本与美国 Delaware 法合同文本，详见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)）。
+- **强制法域边界**：中国法下明确保留《中华人民共和国民法典》第五百零六条不可免除责任条款并衔接《网络安全法》《数据安全法》《个人信息保护法》；美国法下包含 `UCC § 2-316` 显著 `AS-IS` 免责与责任限制条款。两者均严禁用于地理位置伪造或服务商风控规避。
 
 > 因含商业使用限制，本项目属于「源码可得（source-available）」而非 OSI 定义的开源许可。
 
@@ -120,7 +121,7 @@ aph sanitize                                      # PostToolUse 输出脱敏
   title        = {{APH: Agent Privacy Hooks (Privacy by Enforcement)}},
   year         = {2026},
   month        = {12},
-  version      = {0.1.0},
+  version      = {0.1.1},
   url          = {https://github.com/ZimaBlueAI/APH},
   license      = {PolyForm-Noncommercial-1.0.0}
 }

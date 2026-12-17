@@ -1,13 +1,27 @@
 APH · Agent Privacy Hooks（智能体隐私门禁）
-Copyright (c) 2026 ZimaBlueAI
+Copyright (c) 2026 ZimaBlueAI / Binxiao Feng (BENM). All rights reserved.
 
-Licensed under the PolyForm Noncommercial License 1.0.0.
+[EN] Licensed under the PolyForm Noncommercial License 1.0.0 (noncommercial only).
 Commercial use requires a separate written license from ZimaBlueAI.
-See LICENSE and COMMERCIAL-LICENSE.md.
+Governing legal frameworks: Dual-jurisdiction bilingual agreement supporting
+U.S. Law (17 U.S.C., Delaware governing law outside Mainland PRC) and PRC Law
+(PRC Copyright Law, Software Regulations, Civil Code Art. 506 mandatory carve-out,
+Cybersecurity/Data Security/PIPL compliance). See LICENSE and COMMERCIAL-LICENSE.md.
 
-This product contains no third-party Rust crates. It does not send telemetry,
-analytics, or crash reports, and does not call any cloud model.
+[中文] 非商业使用受 PolyForm Noncommercial License 1.0.0 约束；任何商业使用须
+事先取得 ZimaBlueAI 书面授权。本软件许可文件采用中英双语、支持中国法（《著作权法》
+《计算机软件保护条例》《民法典》第五百零六条强制保留及网安/数安/个保法合规边界）
+与美国法（17 U.S.C. 及特拉华州法）双法域条款。详见 LICENSE 与 COMMERCIAL-LICENSE.md。
 
+Technical & Privacy Properties:
+- This product uses Pure Safe Rust (#![forbid(unsafe_code)]) with zero third-party
+  Rust crates.
+- It operates locally and does not send telemetry, analytics, or crash reports,
+  and does not call any cloud model.
+- APH is strictly defensive and MUST NOT be used for geo-spoofing or compliance
+  bypass.
+
+Trademark Disclaimer:
 Third-party names (Claude Code, Codex, Antigravity, OpenAI, Anthropic, Google)
 are trademarks of their respective owners and are used only for compatibility
 description. APH is not affiliated with or endorsed by them.

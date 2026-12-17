@@ -1,45 +1,184 @@
-APH · Agent Privacy Hooks（智能体隐私门禁）
-Copyright (c) 2026 ZimaBlueAI. All rights reserved.
+APH · Agent Privacy Hooks (智能体隐私门禁)
+Dual-Jurisdiction Bilingual License Agreement (CN / EN · PRC & US Law)
+Copyright (c) 2026 ZimaBlueAI / Binxiao Feng (BENM). All rights reserved.
+
+Repository / 仓库: https://github.com/ZimaBlueAI/APH
+Contact / 授权联系: {{商业授权联系邮箱}}
 
 ================================================================================
-双重授权 / Dual Licensing
+SECTION 1 · DUAL LICENSING MODEL / 双重授权模式
 ================================================================================
 
-本项目采用「非商业许可 + 商业授权申请」的双重授权模式：
+[EN] APH ("the Software", including source code, binaries, TOML policy presets,
+detection rules, adapter configs, documentation, and vector assets) is licensed
+under a Source-Available Dual-Licensing model (NOT an OSI-approved Open Source
+license):
 
-1. 非商业使用（免费）
-   本项目源代码、二进制程序、策略文件、规则文件、文档与矢量资产，
-   依据 PolyForm Noncommercial License 1.0.0 向公众提供：
+1. Noncommercial Use (Free of Charge):
+   Subject to full compliance with the PolyForm Noncommercial License 1.0.0
+   (official text: https://polyformproject.org/licenses/noncommercial/1.0.0),
+   you may use, copy, modify, and distribute the Software solely for permitted
+   noncommercial purposes, including personal study and research, academic
+   institutions, public research organizations, non-profit charities, and
+   noncommercial open-source research.
+
+2. Commercial Use (Prior Written License Required):
+   Any Commercial Purpose (including, without limitation, deployment inside a
+   for-profit company or commercial team, integration into paid software, SaaS,
+   managed services, or enterprise internal platforms, paid installation,
+   consulting, auditing, or support services, or removal/alteration of this
+   Notice and brand marks) REQUIRES a separate, prior written Commercial License
+   executed by ZimaBlueAI. See COMMERCIAL-LICENSE.md for terms and application.
+
+[中文] 本软件 APH（包含源代码、编译二进制程序、TOML 策略预设、检测规则库、
+适配器配置、文档与矢量图标资产）采用「源码可得（Source-Available）双重授权
+模式」（不属于 OSI 定义的开源软件许可）：
+
+1. 非商业使用（免费）：
+   在严格遵守 PolyForm Noncommercial License 1.0.0（官方英文原文：
+   https://polyformproject.org/licenses/noncommercial/1.0.0）全部条款的前提
+   下，个人学习研究、高等院校、公共科研机构、非营利公益组织以及非营利性
+   个人开源研究项目可免费使用、复制、修改与分发本软件。
+
+2. 商业使用（须事先书面授权）：
+   任何商业用途——包括但不限于在营利性企业或商业团队内部署运行、集成至收费
+   产品 / SaaS / 托管服务或企业内部平台、基于本软件提供付费部署/咨询/审计/
+   技术支持服务，或删改本许可、版权声明与品牌标识——均【必须】在使用前取得
+   ZimaBlueAI 签署的书面商业授权协议。申请方式详见 COMMERCIAL-LICENSE.md。
+
+================================================================================
+SECTION 2 · REQUIRED DISTRIBUTION NOTICE / 分发须保留声明
+================================================================================
+
+Required Notice (English & Chinese):
+  Copyright (c) 2026 ZimaBlueAI / Binxiao Feng (BENM)
+  (https://github.com/ZimaBlueAI/APH)
+  Licensed under the PolyForm Noncommercial License 1.0.0 (noncommercial only).
+  Commercial use requires a separate written license from ZimaBlueAI.
+  本软件非商用受 PolyForm Noncommercial 1.0.0 许可约束；任何商业使用须事先
+  取得 ZimaBlueAI 书面授权。
+
+================================================================================
+SECTION 3 · LAWFUL-USE & COMPLIANCE BOUNDARY / 合法合规与安全边界声明
+================================================================================
+
+[EN] APH is strictly a local, defensive tool-call privacy and safety gate
+(Layer 2 PreToolUse/PostToolUse enforcement). You MUST NOT use, adapt, or
+repackage APH to:
+  (a) spoof geolocation, network egress identity, device identity, or billing
+      identifiers to evade third-party Terms of Service or Trust & Safety checks;
+  (b) bypass access controls, rate limits, quotas, or statutory compliance
+      requirements; or
+  (c) violate applicable laws or regulations in any jurisdiction.
+
+[中文] APH 严格定位为本机防御性工具调用隐私与安全门禁（Layer 2 执行层）。
+使用者【严禁】将本软件用于：
+  （一）伪造地理位置、网络出口身份、设备指纹或账户计费标识，以规避第三方服务
+        条款、风控审计或合规审查；
+  （二）绕过访问控制、速率限制、配额约束或法定合规要求；或
+  （三）任何违反适用法律法规的用途。
+
+APH cannot guarantee absolute local-only data confinement by itself; sensitive
+datasets requiring strict non-egress MUST additionally rely on OS-level sandbox
+isolation and local inference (Layer 3).
+APH 本身不替代操作系统隔离、网络出口控制或本地推理（Layer 3），不构成对数据
+绝对不离开本机的单层担保。
+
+================================================================================
+SECTION 4 · UNITED STATES LEGAL PROVISIONS / 美国法适用条款
+================================================================================
+
+4.1 Intellectual Property (17 U.S.C.):
+    The Software is protected under United States copyright law (Title 17, U.S.
+    Code) and international copyright treaties. No trademark rights in
+    "ZimaBlueAI" or "APH" are granted except as required for truthful attribution
+    under Section 2.
+
+4.2 CONSPICUOUS DISCLAIMER OF WARRANTY (UCC § 2-316 / U.S. LAW):
+    TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE U.S. LAW, THE SOFTWARE IS
+    PROVIDED "AS IS" AND "WITH ALL FAULTS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS, IMPLIED, OR STATUTORY, INCLUDING WITHOUT LIMITATION ANY IMPLIED
+    WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE,
+    QUIET ENJOYMENT, OR NON-INFRINGEMENT.
+
+4.3 LIMITATION OF LIABILITY:
+    TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE U.S. LAW, IN NO EVENT SHALL
+    ZIMABLUEAI, THE AUTHOR(S), OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, CONSEQUENTIAL, OR PUNITIVE
+    DAMAGES (INCLUDING LOSS OF DATA, PROFITS, OR BUSINESS INTERRUPTION),
+    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, ARISING OUT OF OR IN ANY
+    WAY CONNECTED WITH THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF
+    ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+4.4 Export & Sanctions Notice:
+    You are responsible for compliance with applicable U.S. export control and
+    economic sanctions laws (including EAR where applicable) in connection with
+    your use or redistribution of the Software.
+
+4.5 U.S. Governing Law & Venue (Outside Mainland PRC):
+    For Licensors' agreements with licensees domiciled or principally operating
+    outside the Mainland of the People's Republic of China, and unless superseded
+    by a bilateral written Commercial License, non-PolyForm supplemental claims
+    shall be governed by the laws of the State of Delaware, United States
+    (without regard to conflict-of-laws principles), and federal copyright law of
+    the United States.
+
+================================================================================
+SECTION 5 · PRC LEGAL PROVISIONS / 中华人民共和国法律适用条款
+================================================================================
+
+5.1 知识产权保护：
+    本软件受《中华人民共和国著作权法》《计算机软件保护条例》及有关国际版权
+    公约保护。除为履行本许可第 2 条保留署名声明外，本许可不授予使用权利人
+    "ZimaBlueAI"或"APH"商标及商号的任何许可。
+
+5.2 质量瑕疵与免责声明及《民法典》第五百零六条强制保留：
+    在中华人民共和国法律允许的最大范围内，非商业免费版本的本软件按"现状"
+    （AS IS）提供，权利人不就本软件的适销性、特定用途适用性、不侵权或无缺陷
+    作出任何明示或默示保证；在合法范围内不对因使用或无法使用本软件造成的间接
+    损失、数据丢失或利润损失承担赔偿责任。
+    【法定强制保留】依据《中华人民共和国民法典》第五百零六条，本声明中的任何
+    免责条款均不免除因故意或者重大过失造成对方财产损失，或者造成人身伤害的
+    法定责任。
+
+5.3 网络安全、数据安全与个人信息合规：
+    本软件在设计上不联网、不调用云端模型、不收集或上传遥测与原始命令日志，
+    旨在辅助开发者履行《中华人民共和国网络安全法》《中华人民共和国数据安全法》
+    及《中华人民共和国个人信息保护法》下的本地数据最小化与防误泄义务；但具体
+    业务场景的合规责任仍由部署方与使用方自行承担。
+
+5.4 中国法管辖与争议解决（中国大陆地区适用）：
+    就住所地、主要营业地或实际部署行为位于中华人民共和国大陆地区的非商业使用
+    方而言（除非另有书面商业协议明确约定），因本许可产生的补充法律适用及争议，
+    适用中华人民共和国法律（不含冲突法规范，且不涉及港澳台地区冲突规则）；双方
+    应首先友好协商解决，协商不成的，提交权利人住所地有管辖权的人民法院管辖。
+
+================================================================================
+SECTION 6 · LANGUAGE PRECEDENCE & SEVERABILITY / 语言文本效力与可分割性
+================================================================================
+
+1. Base Noncommercial Terms Precedence / 基础非商业条款效力：
+   The normative terms of the PolyForm Noncommercial License 1.0.0 are governed
+   by its official English text at:
    https://polyformproject.org/licenses/noncommercial/1.0.0
+   基础非商业许可条款以 PolyForm Noncommercial License 1.0.0 官方英文原文
+   为准。
 
-   适用范围包括：个人学习与研究、非营利组织、学校与公共科研机构、
-   公益项目、个人非盈利开源项目。
+2. Jurisdiction-Specific Clauses / 法域专属条款：
+   Section 4 prevails in U.S. / international proceedings; Section 5 prevails in
+   Mainland PRC proceedings regarding mandatory statutory provisions.
+   第 4 条在美国及境外法域程序中优先适用；第 5 条在中国大陆地区强制性法定条款
+   适用中优先适用。
 
-2. 商业使用（须事先书面申请授权）
-   以下任一情形，均须在使用前取得 ZimaBlueAI 的书面商业授权：
-   - 在营利性公司、商业团队或付费客户项目中部署、运行或分发本项目；
-   - 将本项目或其衍生作品集成进收费产品、SaaS、托管服务或企业内部平台；
-   - 基于本项目提供付费安装、咨询、审计、托管或技术支持服务；
-   - 移除或改写本项目的品牌标识、版权声明或本许可文件。
-   申请方式与条款说明见 COMMERCIAL-LICENSE.md。
+3. Severability / 可分割性：
+   If any provision of this Agreement is held invalid or unenforceable in any
+   jurisdiction, such invalidity shall not affect the remaining provisions, which
+   shall remain in full force and effect.
+   如本协议任何条款在特定法域被认定无效或不可执行，不影响其余条款继续有效。
 
-================================================================================
-Required Notice（分发时须保留）
-================================================================================
-
-Required Notice: Copyright (c) 2026 ZimaBlueAI
-(https://github.com/ZimaBlueAI/APH)
-Licensed under the PolyForm Noncommercial License 1.0.0.
-Commercial use requires a separate written license from ZimaBlueAI.
-
-================================================================================
-免责声明 / Disclaimer
-================================================================================
-
-本软件按「现状」提供，不附带任何明示或默示担保。APH 是工具调用层
-（Hook 级）的安全门禁，用于防止意外访问与意外泄露；它不能替代操作系统
-隔离、网络出口控制或本地推理，不构成对数据绝对不离开本地的保证。
-
---------------------------------------------------------------------------------
-注：PolyForm Noncommercial License 1.0.0 的完整条款以上述官方链接文本为准。
-正式公开发布前，请将官方完整条款原文附于本文件之后，并建议经法务审阅。
+4. Counsel Review Notice / 法律审阅提示：
+   Before enterprise commercial deployment or multi-jurisdiction distribution,
+   both parties should execute a formal Commercial License reviewed by qualified
+   PRC and/or U.S. legal counsel.
+   企业商业部署或跨国合规场景建议由具备中国/美国执业资格的法律顾问审阅并签署
+   正式书面《商业授权协议》。

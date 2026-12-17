@@ -1,36 +1,60 @@
-# 商业授权申请 / Commercial License
+# 商业授权申请 / Commercial License Application (CN / EN)
 
-APH · Agent Privacy Hooks（智能体隐私门禁）默认以 **PolyForm Noncommercial License 1.0.0** 免费提供给个人、学校、公共科研机构与非营利组织。**任何商业使用都须事先取得 ZimaBlueAI 的书面授权。**
+APH · Agent Privacy Hooks（智能体隐私门禁）默认以 **PolyForm Noncommercial License 1.0.0** 免费提供给个人、学校、公共科研机构与非营利组织。**任何商业使用都须事先取得 ZimaBlueAI 的书面授权。** 本仓库包含 [中文/英文及中国法/美国法双法域许可说明](LICENSE)。
 
-## 哪些情形需要申请
+By default, APH is available free of charge for noncommercial use under the **PolyForm Noncommercial License 1.0.0**. **Any commercial use requires a separate, prior written Commercial License executed by ZimaBlueAI.**
 
-| 情形 | 是否需要商业授权 |
+---
+
+## 1. 哪些情形需要商业授权 / When a Commercial License Is Required
+
+| 使用场景 / Scenario | 是否需要商业授权 / Commercial License |
 |---|---|
-| 个人学习、研究、本机自用 | 不需要 |
-| 高校、公共科研机构、公益组织内部使用 | 不需要 |
-| 营利性公司或商业团队内部部署 | **需要** |
-| 集成进收费产品、SaaS、托管服务或企业平台 | **需要** |
-| 基于 APH 提供付费安装、咨询、审计或支持服务 | **需要** |
-| 修改或移除品牌标识、版权声明后再分发 | **需要** |
+| 个人学习、研究、本机自用 / Personal study, research, local solo use | 不需要 / Not required |
+| 高校、公共科研机构、公益组织内部使用 / Academic, public research, non-profit internal use | 不需要 / Not required |
+| 营利性公司或商业团队内部部署 / Deployment inside a for-profit company or commercial team | **需要 / Required** |
+| 集成进收费产品、SaaS、托管服务或企业平台 / Integration into paid software, SaaS, or enterprise platform | **需要 / Required** |
+| 基于 APH 提供付费安装、咨询、审计或支持服务 / Paid deployment, consulting, audit, or support services | **需要 / Required** |
+| 修改或移除品牌标识、版权声明后再分发 / Redistribution after altering/removing brand marks or notices | **需要 / Required** |
 
-拿不准是否属于商业使用时，请先来信说明场景，以书面答复为准。
+> 拿不准是否属于商业使用时，请先来信说明场景，以书面答复为准。  
+> If unsure whether your use qualifies as noncommercial, contact us before deployment; written confirmation governs.
 
-## 申请时请提供
+---
 
-1. 公司或机构名称、所在国家或地区、联系人与邮箱；
-2. 使用场景（内部部署、产品集成、对外服务等）与预计部署规模（终端数或用户数）；
-3. 涉及的 Agent 客户端（Claude Code、Codex、Antigravity 或其他）；
-4. 是否需要修改源代码、私有分发、定制规则或技术支持。
+## 2. 法律适用与合同版本 / Governing Law & Contract Tracks
 
-## 申请渠道
+商业授权协议同时支持两套合规合同文本（按签约主体所在法域选择或采用双语平行文本）：
 
-- 邮件：`{{商业授权联系邮箱}}`（主题请注明 `APH Commercial License`）
-- 仓库：`https://github.com/ZimaBlueAI/APH`（公开 Issue 仅用于技术讨论，请勿在 Issue 中提交商业合同信息）
+- **中国大陆法域文本（PRC Law Track）**：适用中华人民共和国法律，依据《中华人民共和国民法典》《中华人民共和国著作权法》《计算机软件保护条例》《网络安全法》《数据安全法》及《个人信息保护法》起草，并保留《民法典》第五百零六条法定不可免除责任边界；支持人民币结算、增值税发票与境内仲裁/法院管辖约定。
+- **美国及国际法域文本（U.S. / International Track）**：Governed by the laws of the State of Delaware, USA and Federal Copyright Law (`17 U.S.C.`), including conspicuous `AS-IS` / warranty disclaimers (`UCC § 2-316`), liability caps, export/sanctions representations, and USD settlement.
 
-## 商业授权通常包含
+**合规红线 / Compliance Restriction**：无论非商业还是商业授权，均禁止将 APH 用于地理位置伪造、规避云端服务商风控与合规审查、或绕过合法访问控制。
 
-- 在约定范围内的商业部署与分发权；
-- 可选的私有分支、定制策略包与企业级规则维护；
-- 可选的安装支持、版本升级与安全响应服务。
+---
 
-具体费用、期限与条款以双方签署的书面协议为准。在签署书面协议前，任何商业使用均不在授权范围内。
+## 3. 申请材料 / Information to Include
+
+请在申请邮件中提供以下信息（中英文均可 / Chinese or English welcome）：
+
+1. 公司或机构法定全称、注册国家或地区、联系人姓名与企业邮箱；  
+   *Legal entity name, country/region of registration, contact name, and corporate email;*
+2. 目标适用法域（中国大陆法域 PRC / 美国特拉华州 Delaware / 双语平行文本）；  
+   *Preferred governing law track (PRC Law / U.S. Delaware Law / Bilingual parallel);*
+3. 使用场景（内部研发部署、商业产品集成、托管服务等）与预计节点/席位规模；  
+   *Intended use case and estimated seat / endpoint volume;*
+4. 涉及的 Agent 客户端（Claude Code、Codex、Antigravity 或自研宿主）；  
+   *Target AI agents (Claude Code, Codex, Antigravity, or custom host);*
+5. 是否需要源码定制、私有分发、企业合规策略包或 SLA 技术支持。  
+   *Whether custom rules, private redistribution, or enterprise SLA support is needed.*
+
+---
+
+## 4. 联系渠道 / Contact
+
+- 商业授权邮箱 / Commercial Licensing Email：`{{商业授权联系邮箱}}`
+- 邮件标题建议 / Suggested Subject：`APH Commercial License - <Company/Org>`
+- 公开仓库 / Repository：`https://github.com/ZimaBlueAI/APH`（请勿在公开 Issue 中披露商业报价、合同草稿或内部敏感架构）
+
+在双方正式签署书面《商业授权协议》之前，任何商业使用均未获得授权。  
+No commercial rights are granted until a written Commercial License Agreement is mutually executed.
