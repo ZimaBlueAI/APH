@@ -208,6 +208,15 @@ fn cmd_doctor() {
         "  Antigravity  : {} (camelCase hooks.json 规范已对齐 / aligned with hooks.json spec)",
         if agy_ok { "detected (~/.gemini/antigravity)" } else { "not found" }
     );
+    let session_agents = session_maint::detected_agent_names(&home);
+    println!(
+        "  SessionAgents: {}",
+        if session_agents.is_empty() {
+            "none".to_string()
+        } else {
+            session_agents.join(", ")
+        }
+    );
 }
 
 fn cmd_install(args: &[String]) {

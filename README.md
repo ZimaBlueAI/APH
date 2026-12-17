@@ -128,7 +128,10 @@ aph sanitize                                      # PostToolUse 输出脱敏
 
 ## 后台会话巡检与清理瘦身 / 泄密扫描
 
-[`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨 **Codex / Claude Code / Antigravity / Gemini CLI / Cursor / Windsurf / Aider / OpenCode / Cline / Roo Code**（及通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入的任意 Agent）的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
+[`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨海外与国产主流 AI Agent 的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
+
+- **已内置支持的海外 Agent**：`codex`、`claude-code`、`antigravity`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`opencode`、`cline`、`roo-code`。
+- **已内置支持的国产 Agent**：`deepseek-harness`（`~/.deepseek` + `@deepseek-ai/dsh-desktop`）、`workbuddy`（`~/.workbuddy` + `WorkBuddy/logs`）、`codebuddy`（`~/.codebuddy` + `CodeBuddy` / `CodeBuddyExtension`）、`trae`（`Trae` / `Trae CN` / `TRAE SOLO` / `~/.trae`）、`qoder`（`~/.qoder` / `~/.qoder-cn` + 桌面端日志）、`kimi`、`doubao`、`qwen-code` / `lingma`、`minimax`、`iflow`、`openclaw`（**严格仅扫会话与日志目录，默认排除 `.auth`、`secrets/`、`work/`、`binaries/` 与扩展安装目录**），并可继续通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入任意新 Agent。
 
 ```bash
 # 1. 只读总览：统计各 Agent 体积 + Top 大文件 + 隐私与机密泄露安全提示

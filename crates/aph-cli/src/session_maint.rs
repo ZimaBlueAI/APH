@@ -160,6 +160,17 @@ fn parse_agent_filter(raw: &str, filter: &mut Option<BTreeSet<String>>) {
             "agy" => "antigravity",
             "gemini" => "gemini-cli",
             "roo" => "roo-code",
+            "deepseek" | "dsh" | "deepseek-harness" => "deepseek-harness",
+            "wb" | "workbuddy" => "workbuddy",
+            "cb" | "codebuddy" => "codebuddy",
+            "trae" | "trae-solo" | "trae-cn" => "trae",
+            "qoder" | "qoder-cn" => "qoder",
+            "kimi" | "kimi-work" | "kimi-desktop" | "kimi-code" => "kimi",
+            "doubao" | "doubao-work" => "doubao",
+            "qwen" | "qwen-code" | "lingma" => "qwen-code",
+            "minimax" | "minimax-code" => "minimax",
+            "iflow" => "iflow",
+            "openclaw" => "openclaw",
             other => other,
         };
         set.insert(mapped.to_string());
@@ -241,10 +252,15 @@ fn load_custom_config(home: &Path) -> Result<(MaintDefaults, Vec<SourceDef>), St
 
 fn builtin_sources(home: &Path) -> Vec<SourceDef> {
     let mut defs = Vec::new();
-    let codex_home = env::var_os("CODEX_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".codex"));
+    let use_host_env = is_real_home(home);
+    let codex_home = if use_host_env {
+        env::var_os("CODEX_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex"))
+    } else {
+        home.join(".codex")
+    };
 
     let mut push = |agent: &str, root: PathBuf| {
         defs.push(SourceDef {
@@ -282,27 +298,151 @@ fn builtin_sources(home: &Path) -> Vec<SourceDef> {
     push("windsurf", home.join(".codeium").join("windsurf"));
     push("aider", home.join(".aider"));
 
-    if cfg!(windows) {
-        if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-            push("opencode", PathBuf::from(local).join("opencode"));
-        } else {
-            push("opencode", home.join("AppData").join("Local").join("opencode"));
-        }
-    } else {
-        push("opencode", home.join(".local").join("share").join("opencode"));
+    let local_roots = platform_local_data_roots(home);
+    for local in &local_roots {
+        push("opencode", local.join("opencode"));
     }
+
+    // Domestic AI coding agents & Work harnesses (strictly excluding auth/secrets/worktree/binary folders)
+    // 1. DeepSeek Harness (deepseek-harness)
+    push("deepseek-harness", home.join(".deepseek").join("logs"));
+    push("deepseek-harness", home.join(".deepseek").join("tool_outputs"));
+    push("deepseek-harness", home.join(".deepseek").join("snapshots"));
+    push("deepseek-harness", home.join(".deepseek").join("automations"));
+    for base in &app_cfg_roots {
+        push("deepseek-harness", base.join("@deepseek-ai").join("dsh-desktop").join("logs"));
+    }
+
+    // 2. WorkBuddy (workbuddy)
+    push("workbuddy", home.join(".workbuddy").join("sessions"));
+    push("workbuddy", home.join(".workbuddy").join("logs"));
+    push("workbuddy", home.join(".workbuddy").join("shell-snapshots"));
+    push("workbuddy", home.join(".workbuddy").join("pending-telemetry"));
+    for local in &local_roots {
+        push("workbuddy", local.join("WorkBuddy").join("logs"));
+    }
+    if cfg!(target_os = "macos") {
+        push("workbuddy", home.join("Library").join("Logs").join("WorkBuddy"));
+    }
+
+    // 3. CodeBuddy (codebuddy)
+    push("codebuddy", home.join(".codebuddy").join("projects"));
+    push("codebuddy", home.join(".codebuddy").join("sessions"));
+    push("codebuddy", home.join(".codebuddy").join("logs"));
+    for base in &app_cfg_roots {
+        push("codebuddy", base.join("CodeBuddy").join("logs"));
+        push("codebuddy", base.join("CodeBuddy").join("User").join("workspaceStorage"));
+    }
+    for local in &local_roots {
+        push("codebuddy", local.join("CodeBuddyExtension").join("Data"));
+    }
+
+    // 4. TRAE / TRAE SOLO / Trae CN (trae)
+    push("trae", home.join(".trae").join("trae-browser-screenshots"));
+    for base in &app_cfg_roots {
+        for variant in ["Trae", "Trae CN", "TRAE SOLO"] {
+            push("trae", base.join(variant).join("logs"));
+            push("trae", base.join(variant).join("User").join("workspaceStorage"));
+            push("trae", base.join(variant).join("User").join("History"));
+        }
+    }
+
+    // 5. Qoder / Qoder CN (qoder)
+    for dot in [".qoder", ".qoder-cn"] {
+        push("qoder", home.join(dot).join("projects"));
+        push("qoder", home.join(dot).join("logs"));
+        push("qoder", home.join(dot).join("file-history"));
+        push("qoder", home.join(dot).join("shell-snapshots"));
+    }
+    for base in &app_cfg_roots {
+        for pkg in ["com.qoder.app.stable", "com.qodercn.app.stable"] {
+            push("qoder", base.join(pkg).join("logs"));
+            push("qoder", base.join(pkg).join("crash-feedback-v1"));
+        }
+        push("qoder", base.join("Qoder").join("logs"));
+        push("qoder", base.join("Qoder").join("User").join("workspaceStorage"));
+    }
+
+    // 6. Kimi Work / Kimi Desktop (kimi)
+    push("kimi", home.join(".kimi").join("sessions"));
+    push("kimi", home.join(".kimi").join("logs"));
+    for base in &app_cfg_roots {
+        push("kimi", base.join("kimi-desktop").join("logs"));
+        push("kimi", base.join("kimi-desktop").join("diagnostics"));
+    }
+
+    // 7. Doubao (doubao)
+    push("doubao", home.join(".doubao").join("sessions"));
+    push("doubao", home.join(".doubao").join("logs"));
+    for base in &app_cfg_roots {
+        push("doubao", base.join("Doubao").join("logs"));
+    }
+
+    // 8. Qwen Code / Tongyi Lingma (qwen-code)
+    push("qwen-code", home.join(".qwen").join("tmp"));
+    push("qwen-code", home.join(".qwen").join("logs"));
+    push("qwen-code", home.join(".lingma").join("logs"));
+    push("qwen-code", home.join(".lingma").join("sessions"));
+
+    // 9. MiniMax / iFlow / OpenClaw
+    push("minimax", home.join(".minimax").join("sessions"));
+    push("minimax", home.join(".minimax").join("logs"));
+    push("iflow", home.join(".iflow").join("sessions"));
+    push("iflow", home.join(".iflow").join("logs"));
+    push("openclaw", home.join(".openclaw").join("sessions"));
+    push("openclaw", home.join(".openclaw").join("logs"));
 
     defs
 }
 
+fn is_real_home(home: &Path) -> bool {
+    let real_home = env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    real_home.as_ref().map(|r| r == home).unwrap_or(true)
+}
+
+fn platform_local_data_roots(home: &Path) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let use_host_env = is_real_home(home);
+    if cfg!(windows) {
+        if use_host_env {
+            if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+                roots.push(PathBuf::from(local));
+                return roots;
+            }
+        }
+        roots.push(home.join("AppData").join("Local"));
+    } else if cfg!(target_os = "macos") {
+        roots.push(home.join("Library").join("Logs"));
+        roots.push(home.join("Library").join("Application Support"));
+    } else {
+        roots.push(home.join(".local").join("share"));
+    }
+    roots
+}
+
+pub fn detected_agent_names(home: &Path) -> Vec<String> {
+    let opts = CommonOpts::new();
+    let Ok((_, sources)) = assemble_sources(home, &opts) else {
+        return Vec::new();
+    };
+    let names: BTreeSet<String> = sources.into_iter().map(|s| s.agent).collect();
+    names.into_iter().collect()
+}
+
 fn platform_config_roots(home: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
+    let use_host_env = is_real_home(home);
     if cfg!(windows) {
-        if let Some(appdata) = env::var_os("APPDATA").filter(|v| !v.is_empty()) {
-            roots.push(PathBuf::from(appdata));
-        } else {
-            roots.push(home.join("AppData").join("Roaming"));
+        if use_host_env {
+            if let Some(appdata) = env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+                roots.push(PathBuf::from(appdata));
+                return roots;
+            }
         }
+        roots.push(home.join("AppData").join("Roaming"));
     } else if cfg!(target_os = "macos") {
         roots.push(home.join("Library").join("Application Support"));
     } else {
@@ -2025,6 +2165,47 @@ mod tests {
         .collect();
         let err = cmd_backup(&args, &home).unwrap_err();
         assert!(err.contains("Refusing backup dir inside session source root"));
+        let _ = fs::remove_dir_all(&sb);
+    }
+
+    #[test]
+    fn discovers_domestic_agents_and_skips_auth_or_secret_dirs() {
+        let sb = mk_sandbox("domestic_agents");
+        let home = sb.join("home");
+
+        // Included session/log dirs
+        write_file_bytes(&home.join(".deepseek").join("logs").join("run.log"), b"log");
+        write_file_bytes(&home.join(".deepseek").join("tool_outputs").join("out.txt"), b"out");
+        write_file_bytes(&home.join(".workbuddy").join("sessions").join("s1.jsonl"), b"{}");
+        write_file_bytes(&home.join(".trae").join("trae-browser-screenshots").join("shot.txt"), b"ok");
+        write_file_bytes(&home.join(".qoder").join("projects").join("p.jsonl"), b"{}");
+        write_file_bytes(&home.join(".qoder-cn").join("logs").join("q.log"), b"log");
+
+        // Sensitive / binary / worktree folders that MUST stay excluded
+        write_file_bytes(&home.join(".deepseek").join("secrets").join("master.json"), b"secret");
+        write_file_bytes(&home.join(".workbuddy").join("binaries").join("tool.txt"), b"bin");
+        write_file_bytes(&home.join(".trae").join("work").join("repo.log"), b"work");
+        write_file_bytes(&home.join(".qoder").join(".auth").join("token.json"), b"auth");
+
+        let mut opts = CommonOpts::new();
+        parse_agent_filter("deepseek,wb,trae-solo,qoder-cn", &mut opts.agent_filter);
+        let (_, sources) = assemble_sources(&home, &opts).unwrap();
+        let (files, _) = discover_files(&sources, &opts);
+
+        let agents: BTreeSet<String> = files.iter().map(|f| f.agent.clone()).collect();
+        assert!(agents.contains("deepseek-harness"));
+        assert!(agents.contains("workbuddy"));
+        assert!(agents.contains("trae"));
+        assert!(agents.contains("qoder"));
+        assert_eq!(files.len(), 6);
+
+        for f in &files {
+            let p = f.full_path.to_string_lossy();
+            assert!(!p.contains("secrets"));
+            assert!(!p.contains("binaries"));
+            assert!(!p.contains(".auth"));
+            assert!(!p.contains("\\work\\") && !p.contains("/work/"));
+        }
         let _ = fs::remove_dir_all(&sb);
     }
 }
