@@ -15,6 +15,7 @@ use std::process;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 mod session;
+mod session_maint;
 
 const MAX_STDIN_BYTES: usize = 2 * 1024 * 1024;
 
@@ -63,6 +64,8 @@ fn print_help() {
          \x20 aph uninstall [--apply]            卸载并恢复原始配置（默认干跑）/ Preview or restore backup\n\
          \x20 aph session [--agent all|codex|claude-code|antigravity] [--hours 48]\n\
          \x20                                    后台会话与 Goal 只读巡检 / Read-only background session check\n\
+         \x20 aph session scan|leaks|backup|clean|restore\n\
+         \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复\n\
          \x20 aph check [--agent ...]            PreToolUse 实时门禁检查（从 stdin 读取 JSON）\n\
          \x20 aph sanitize                       PostToolUse 输出密钥脱敏"
     );

@@ -251,6 +251,14 @@ pub fn summary_line(r: &AgentReport) -> String {
 }
 
 pub fn run(args: &[String], home: &Path) -> Result<(), String> {
+    if let Some(sub) = args.first().map(|s| s.as_str()) {
+        if matches!(
+            sub,
+            "scan" | "leaks" | "audit-leaks" | "backup" | "clean" | "restore" | "help" | "--help" | "-h"
+        ) {
+            return crate::session_maint::run_subcommand(sub, &args[1..], home);
+        }
+    }
     let mut agents = vec![SessionAgent::Codex, SessionAgent::ClaudeCode, SessionAgent::Antigravity];
     let mut hours: u64 = 48;
     let mut format = "text".to_string();

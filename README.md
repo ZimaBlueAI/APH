@@ -126,9 +126,35 @@ aph sanitize                                      # PostToolUse 输出脱敏
 
 配置示例分别见 [`adapters/claude-code`](adapters/claude-code/README.md)、[`adapters/antigravity`](adapters/antigravity/README.md)、[`adapters/codex`](adapters/codex/README.md)。原有的 `~/.claude/hooks/block-hard-delete.sh` 与 `block-system-settings.sh` 不会被修改，可与 APH 并存。
 
-## 后台会话巡检
+## 后台会话巡检与清理瘦身 / 泄密扫描
 
-[`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，扩展到 Claude Code 与 Antigravity。
+[`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨 **Codex / Claude Code / Antigravity / Gemini CLI / Cursor / Windsurf / Aider / OpenCode / Cline / Roo Code**（及通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入的任意 Agent）的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
+
+```bash
+# 1. 只读总览：统计各 Agent 体积 + Top 大文件 + 隐私与机密泄露安全提示
+aph session scan
+aph session scan --extra-dir openclaw=~/.openclaw/logs --deep-scan
+
+# 2. 专项泄密检查：扫描私钥、API Key、Bearer/DB 口令、校验通过的身份证号与科研机密标记
+#    （输出严格脱敏摘要，绝不回显原始密钥；大文件默认采样头尾，加 --deep-scan 做全量扫描）
+aph session leaks --min-severity high
+
+# 3. 只归档不删除：可自定义备份目标路径，可选 --redact-backup 自动对备份内容脱敏
+aph session backup --to D:/Backups/aph-sessions --older-than-days 7 --redact-backup --apply
+
+# 4. 清理与瘦身（先备份后处理，15 分钟内活跃文件默认受保护）：
+#    - 哪些保留：--keep-days 14 / --keep-latest 5 / --keep-match 关键词
+#    - 保留到哪：--backup-dir <目录>（或 ~/.aph/session-sources.toml [defaults] backup_dir）
+#    - 瘦身模式：--mode slim 仅原地保留最后 N MB/行完整 JSONL 记录，原全量文件先入备份
+#    - 互动逐条决策：-i / --interactive 逐一决定保留、删除或瘦身
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4 --backup-dir D:/Backups/aph-clean
+aph session clean --only-leaks --redact-backup --mode prune --apply
+
+# 5. 按 manifest.json 做 FNV-1a64 校验后安全恢复
+aph session restore --from D:/Backups/aph-clean --apply
+```
+
+自定义目录示例见 [`policies/session-sources.example.toml`](policies/session-sources.example.toml)。
 
 ## 核心工程约束
 

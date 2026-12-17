@@ -1,0 +1,21 @@
+# ~/.aph/session-sources.toml
+# 将本示例复制到 ~/.aph/session-sources.toml，即可为 `aph session scan|leaks|backup|clean`
+# 自定义保留策略、默认备份路径，并接入任意第三方或自研 AI Agent 会话目录。
+
+[defaults]
+# 备份与清理前默认保存位置（"保留到哪"；未设置时默认 ~/.aph/backups/sessions/<op>-<epoch>）
+backup_dir = "~/Documents/APH-Backups/sessions"
+# 清理默认保留最近 14 天与每个 Agent 最新的 5 个文件，且保护 15 分钟内仍在写入的活跃日志
+keep_days = 14
+keep_latest = 5
+keep_tail_mb = 4
+protect_active_mins = 15
+
+# 可选：自定义任何其他 Agent / 工具的日志或会话目录（支持 ~ 与环境变量前展开）
+[source.my-agent]
+path = "~/.my-agent/sessions"
+extensions = "jsonl,log,json"
+
+[source.team-runner]
+path = "D:/WorkLogs/agent-runner"
+extensions = "jsonl,txt,trace"

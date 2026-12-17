@@ -222,6 +222,562 @@ pub fn evaluate_event(ev: &NormalizedEvent, cfg: &PolicyConfig, audit_id: String
     PolicyDecision::allow(audit_id)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LeakSeverity {
+    Medium,
+    High,
+    Critical,
+}
+
+impl LeakSeverity {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Critical => "CRITICAL",
+            Self::High => "HIGH",
+            Self::Medium => "MEDIUM",
+        }
+    }
+
+    pub fn rank(&self) -> u8 {
+        match self {
+            Self::Critical => 3,
+            Self::High => 2,
+            Self::Medium => 1,
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "medium" | "med" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "critical" | "crit" => Some(Self::Critical),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeakFinding {
+    pub rule_id: &'static str,
+    pub severity: LeakSeverity,
+    pub category: &'static str,
+    pub title_zh: &'static str,
+    pub title_en: &'static str,
+    pub masked_hint: String,
+    pub count: usize,
+}
+
+fn is_placeholder_secret(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    let bad = [
+        "redacted",
+        "placeholder",
+        "example",
+        "sample",
+        "dummy",
+        "fake",
+        "your_",
+        "your-",
+        "changeme",
+        "<password>",
+        "<token>",
+        "<key>",
+        "xxxx",
+        "0000",
+        "12345678",
+        "sk-test",
+    ];
+    if bad.iter().any(|w| lower.contains(w)) {
+        return true;
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() >= 8 && bytes.iter().all(|b| *b == bytes[0]) {
+        return true;
+    }
+    false
+}
+
+fn has_token_left_boundary(text: &str, pos: usize) -> bool {
+    if pos == 0 {
+        return true;
+    }
+    let b = text.as_bytes()[pos - 1];
+    !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn add_finding(
+    findings: &mut Vec<LeakFinding>,
+    rule_id: &'static str,
+    severity: LeakSeverity,
+    category: &'static str,
+    title_zh: &'static str,
+    title_en: &'static str,
+    hint: String,
+    hits: usize,
+) {
+    if hits == 0 {
+        return;
+    }
+    if let Some(existing) = findings.iter_mut().find(|f| f.rule_id == rule_id) {
+        existing.count += hits;
+        return;
+    }
+    findings.push(LeakFinding {
+        rule_id,
+        severity,
+        category,
+        title_zh,
+        title_en,
+        masked_hint: hint,
+        count: hits,
+    });
+}
+
+fn valid_gb11643_id(slice: &str) -> bool {
+    let b = slice.as_bytes();
+    if b.len() != 18 {
+        return false;
+    }
+    if !(b'1'..=b'8').contains(&b[0]) {
+        return false;
+    }
+    if !b[..17].iter().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(year) = slice[6..10].parse::<u16>() else { return false };
+    let Ok(month) = slice[10..12].parse::<u8>() else { return false };
+    let Ok(day) = slice[12..14].parse::<u8>() else { return false };
+    if !(1900..=2026).contains(&year) || !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let max_day = match month {
+        2 => 29,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if day > max_day {
+        return false;
+    }
+    let weights: [u32; 17] = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    let check_chars = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
+    let mut sum = 0u32;
+    for (idx, w) in weights.iter().enumerate() {
+        sum += (b[idx] - b'0') as u32 * w;
+    }
+    let expected = check_chars[(sum % 11) as usize];
+    (b[17] as char).to_ascii_uppercase() == expected
+}
+
+/// Scan text for potential privacy and secret leaks without ever returning raw secret payloads.
+pub fn scan_text_for_leaks(text: &str) -> Vec<LeakFinding> {
+    let mut out = Vec::new();
+    if text.is_empty() {
+        return out;
+    }
+
+    // 1. LEAK-PRIVKEY: PEM Private Key Headers
+    let pem_markers = [
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN EC PRIVATE KEY-----",
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN DSA PRIVATE KEY-----",
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----",
+    ];
+    let mut pem_hits = 0usize;
+    for m in pem_markers {
+        pem_hits += text.matches(m).count();
+    }
+    add_finding(
+        &mut out,
+        "LEAK-PRIVKEY",
+        LeakSeverity::Critical,
+        "credentials",
+        "检测到 PEM 私钥内容片段",
+        "PEM private key block detected",
+        "PEM PRIVATE KEY BLOCK".to_string(),
+        pem_hits,
+    );
+
+    // 2. LEAK-APIKEY: Known provider API keys & tokens
+    let mut api_hits = 0usize;
+    let mut api_hint = String::new();
+    let token_rules: [(&str, usize, bool); 16] = [
+        ("sk-proj-", 20, false),
+        ("sk-ant-", 20, false),
+        ("sk-live-", 20, false),
+        ("sk-", 24, false),
+        ("github_pat_", 24, false),
+        ("ghp_", 16, false),
+        ("gho_", 16, false),
+        ("ghu_", 16, false),
+        ("ghs_", 16, false),
+        ("AIza", 34, false),
+        ("xoxb-", 20, false),
+        ("xoxp-", 20, false),
+        ("xoxa-", 20, false),
+        ("hf_", 27, false),
+        ("npm_", 28, false),
+        ("pypi-", 29, false),
+    ];
+    for (pfx, min_total, _) in token_rules {
+        let mut cur = 0usize;
+        while cur < text.len() {
+            let Some(rel) = text[cur..].find(pfx) else { break };
+            let start = cur + rel;
+            cur = start + pfx.len();
+            if !has_token_left_boundary(text, start) {
+                continue;
+            }
+            let rest = &text[start + pfx.len()..];
+            let suffix_len = rest
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+                .count();
+            let total_len = pfx.len() + suffix_len;
+            if total_len < min_total {
+                continue;
+            }
+            let full = &text[start..start + total_len];
+            // Avoid nested double-counting sk-proj- under sk-
+            if pfx == "sk-"
+                && (full.starts_with("sk-proj-")
+                    || full.starts_with("sk-ant-")
+                    || full.starts_with("sk-live-"))
+            {
+                continue;
+            }
+            let suffix = &full[pfx.len()..];
+            let has_alpha = suffix.bytes().any(|b| b.is_ascii_alphabetic());
+            let has_digit = suffix.bytes().any(|b| b.is_ascii_digit());
+            if !(has_alpha && has_digit) || is_placeholder_secret(full) {
+                continue;
+            }
+            api_hits += 1;
+            if api_hint.is_empty() {
+                api_hint = format!("{pfx}***(len={total_len})");
+            }
+        }
+    }
+
+    // AWS Access Key IDs: AKIA/ASIA + 16 uppercase alphanumeric
+    for aws_pfx in ["AKIA", "ASIA"] {
+        let mut cur = 0usize;
+        while cur < text.len() {
+            let Some(rel) = text[cur..].find(aws_pfx) else { break };
+            let start = cur + rel;
+            cur = start + aws_pfx.len();
+            if !has_token_left_boundary(text, start) {
+                continue;
+            }
+            let bytes = text.as_bytes();
+            if start + 20 <= bytes.len() {
+                let tail = &bytes[start + 4..start + 20];
+                let after_ok =
+                    start + 20 == bytes.len() || !bytes[start + 20].is_ascii_alphanumeric();
+                if after_ok
+                    && tail
+                        .iter()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                {
+                    let candidate = &text[start..start + 20];
+                    if !is_placeholder_secret(candidate) {
+                        api_hits += 1;
+                        if api_hint.is_empty() {
+                            api_hint = format!("{aws_pfx}***(len=20)");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    add_finding(
+        &mut out,
+        "LEAK-APIKEY",
+        LeakSeverity::Critical,
+        "credentials",
+        "检测到明文 API Key / 访问令牌",
+        "Exposed API key or provider token detected",
+        api_hint,
+        api_hits,
+    );
+
+    // 3. LEAK-AUTH: Bearer tokens, DB URI credentials, secret env vars, sensitive cookies
+    let lower = text.to_ascii_lowercase();
+    let mut auth_hits = 0usize;
+    let mut auth_hint = String::new();
+
+    // Bearer tokens
+    let mut cur = 0usize;
+    while cur < lower.len() {
+        let Some(rel) = lower[cur..].find("bearer ") else { break };
+        let start = cur + rel;
+        cur = start + 7;
+        if !has_token_left_boundary(&lower, start) {
+            continue;
+        }
+        let rest = &text[start + 7..];
+        let tok_len = rest
+            .bytes()
+            .take_while(|b| {
+                b.is_ascii_alphanumeric()
+                    || *b == b'.'
+                    || *b == b'_'
+                    || *b == b'-'
+                    || *b == b'+'
+                    || *b == b'/'
+                    || *b == b'='
+            })
+            .count();
+        if tok_len >= 20 {
+            let tok = &rest[..tok_len];
+            let has_alpha = tok.bytes().any(|b| b.is_ascii_alphabetic());
+            let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
+            if has_alpha && has_digit && !is_placeholder_secret(tok) {
+                auth_hits += 1;
+                if auth_hint.is_empty() {
+                    auth_hint = format!("Bearer ***(len={tok_len})");
+                }
+            }
+        }
+    }
+
+    // Inline credentials in DB / broker URIs
+    for scheme in [
+        "postgres://",
+        "postgresql://",
+        "mysql://",
+        "mongodb://",
+        "mongodb+srv://",
+        "redis://",
+        "rediss://",
+        "amqp://",
+        "amqps://",
+    ] {
+        let mut s_cur = 0usize;
+        while s_cur < lower.len() {
+            let Some(rel) = lower[s_cur..].find(scheme) else { break };
+            let start = s_cur + rel;
+            s_cur = start + scheme.len();
+            let after = &text[start + scheme.len()..];
+            let end_line = after
+                .find(|c: char| c.is_whitespace() || c == '"' || c == '\'')
+                .unwrap_or(after.len());
+            let authority = &after[..end_line];
+            if let Some(at_pos) = authority.find('@') {
+                let userinfo = &authority[..at_pos];
+                if let Some(colon) = userinfo.find(':') {
+                    let pass = &userinfo[colon + 1..];
+                    if pass.len() >= 3 && !is_placeholder_secret(pass) && pass != "pass" && pass != "password" {
+                        auth_hits += 1;
+                        if auth_hint.is_empty() {
+                            auth_hint = format!("{}***@***", scheme);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Secret environment variable assignments
+    let secret_env_keys = [
+        "openai_api_key=",
+        "anthropic_api_key=",
+        "aws_secret_access_key=",
+        "database_url=",
+        "github_token=",
+        "feishu_app_secret=",
+        "dingtalk_app_secret=",
+    ];
+    for key in secret_env_keys {
+        let mut k_cur = 0usize;
+        while k_cur < lower.len() {
+            let Some(rel) = lower[k_cur..].find(key) else { break };
+            let start = k_cur + rel;
+            k_cur = start + key.len();
+            if !has_token_left_boundary(&lower, start) {
+                continue;
+            }
+            let val_raw = text[start + key.len()..].trim_start_matches(['"', '\'', ' ']);
+            let val_len = val_raw
+                .bytes()
+                .take_while(|b| !b.is_ascii_whitespace() && *b != b'"' && *b != b'\'' && *b != b';')
+                .count();
+            if val_len >= 12 {
+                let val = &val_raw[..val_len];
+                if !val.starts_with("${") && !val.starts_with('$') && !is_placeholder_secret(val) {
+                    auth_hits += 1;
+                    if auth_hint.is_empty() {
+                        auth_hint = format!("{}***(len={val_len})", key.trim_end_matches('='));
+                    }
+                }
+            }
+        }
+    }
+
+    // Sensitive Cookie headers
+    for hdr in ["cookie:", "set-cookie:"] {
+        let mut h_cur = 0usize;
+        while h_cur < lower.len() {
+            let Some(rel) = lower[h_cur..].find(hdr) else { break };
+            let start = h_cur + rel;
+            h_cur = start + hdr.len();
+            let line_end = lower[start + hdr.len()..]
+                .find('\n')
+                .map(|n| start + hdr.len() + n)
+                .unwrap_or(lower.len());
+            let slice = &lower[start + hdr.len()..line_end];
+            if slice.len() >= 24
+                && !slice.contains("[redacted")
+                && (slice.contains("session")
+                    || slice.contains("auth")
+                    || slice.contains("token")
+                    || slice.contains("sid=")
+                    || slice.contains("jwt"))
+            {
+                auth_hits += 1;
+                if auth_hint.is_empty() {
+                    auth_hint = "Cookie/Set-Cookie session header".to_string();
+                }
+            }
+        }
+    }
+
+    add_finding(
+        &mut out,
+        "LEAK-AUTH",
+        LeakSeverity::High,
+        "credentials",
+        "检测到认证令牌、数据库连接密码或敏感 Cookie",
+        "Bearer token, DB credential URI, secret env, or sensitive cookie detected",
+        auth_hint,
+        auth_hits,
+    );
+
+    // 4. LEAK-PII: GB 11643-1999 Resident ID + credential file path exposure
+    let mut pii_hits = 0usize;
+    let mut pii_hint = String::new();
+    let bytes = text.as_bytes();
+    let mut idx = 0usize;
+    while idx + 18 <= bytes.len() {
+        if bytes[idx].is_ascii_digit()
+            && (idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric())
+            && (idx + 18 == bytes.len() || !bytes[idx + 18].is_ascii_alphanumeric())
+        {
+            if let Ok(cand) = std::str::from_utf8(&bytes[idx..idx + 18]) {
+                if valid_gb11643_id(cand) {
+                    pii_hits += 1;
+                    if pii_hint.is_empty() {
+                        pii_hint = "CN-ID(valid GB11643 checksum)".to_string();
+                    }
+                    idx += 18;
+                    continue;
+                }
+            }
+        }
+        idx += 1;
+    }
+
+    let cred_paths = [
+        "/.ssh/id_rsa",
+        "\\.ssh\\id_rsa",
+        "/.ssh/id_ed25519",
+        "\\.ssh\\id_ed25519",
+        ".aws/credentials",
+        ".aws\\credentials",
+        ".pypirc",
+        ".npmrc",
+        ".env.production",
+    ];
+    for cp in cred_paths {
+        let mut p_cur = 0usize;
+        while p_cur < lower.len() {
+            let Some(rel) = lower[p_cur..].find(cp) else { break };
+            let start = p_cur + rel;
+            let end = start + cp.len();
+            p_cur = end;
+            let tail = &lower[end..];
+            if tail.starts_with(".example") || tail.starts_with(".sample") || tail.starts_with(".template") {
+                continue;
+            }
+            if end == lower.len() || !lower.as_bytes()[end].is_ascii_alphanumeric() {
+                pii_hits += 1;
+                if pii_hint.is_empty() {
+                    pii_hint = format!("Credential path ({cp})");
+                }
+            }
+        }
+    }
+
+    add_finding(
+        &mut out,
+        "LEAK-PII",
+        LeakSeverity::Medium,
+        "pii",
+        "检测到个人证件号（校验通过）或凭证文件路径暴露",
+        "Validated ID number or sensitive credential file path reference",
+        pii_hint,
+        pii_hits,
+    );
+
+    // 5. LEAK-CONFIDENTIAL: Research / commercial confidential markers
+    let mut conf_hits = 0usize;
+    let mut conf_hint = String::new();
+    for marker in [
+        "raw_genomic",
+        "patient_records",
+        ".fastq",
+        "strictly confidential",
+        "商业机密",
+        "内部机密",
+        "绝密",
+    ] {
+        let count = if marker.is_ascii() {
+            lower.matches(marker).count()
+        } else {
+            text.matches(marker).count()
+        };
+        if count > 0 {
+            conf_hits += count;
+            if conf_hint.is_empty() {
+                conf_hint = format!("Marker: {marker}");
+            }
+        }
+    }
+    // Check `.vcf` with trailing non-alnum boundary
+    let mut v_cur = 0usize;
+    while v_cur < lower.len() {
+        let Some(rel) = lower[v_cur..].find(".vcf") else { break };
+        let start = v_cur + rel;
+        let end = start + 4;
+        v_cur = end;
+        if end == lower.len() || !lower.as_bytes()[end].is_ascii_alphanumeric() {
+            conf_hits += 1;
+            if conf_hint.is_empty() {
+                conf_hint = "Marker: .vcf".to_string();
+            }
+        }
+    }
+
+    add_finding(
+        &mut out,
+        "LEAK-CONFIDENTIAL",
+        LeakSeverity::Medium,
+        "research",
+        "检测到科研原始数据或商业机密敏感标记",
+        "Research raw-data or confidential marker detected",
+        conf_hint,
+        conf_hits,
+    );
+
+    out.sort_by(|a, b| b.severity.rank().cmp(&a.severity.rank()).then_with(|| a.rule_id.cmp(b.rule_id)));
+    out
+}
+
 /// Sanitize secrets from tool outputs (11. sanitize-tool-output / OUTPUT-001).
 pub fn sanitize_tool_output(raw: &str) -> (String, usize) {
     let mut out = raw.to_string();
@@ -230,16 +786,29 @@ pub fn sanitize_tool_output(raw: &str) -> (String, usize) {
     let prefixes = [
         ("sk-proj-", "[REDACTED_API_KEY]"),
         ("sk-ant-", "[REDACTED_API_KEY]"),
+        ("sk-live-", "[REDACTED_API_KEY]"),
         ("sk-", "[REDACTED_API_KEY]"),
         ("ghp_", "[REDACTED_GITHUB_TOKEN]"),
         ("gho_", "[REDACTED_GITHUB_TOKEN]"),
+        ("ghu_", "[REDACTED_GITHUB_TOKEN]"),
+        ("ghs_", "[REDACTED_GITHUB_TOKEN]"),
+        ("github_pat_", "[REDACTED_GITHUB_TOKEN]"),
         ("AKIA", "[REDACTED_AWS_KEY]"),
+        ("ASIA", "[REDACTED_AWS_KEY]"),
+        ("AIza", "[REDACTED_GOOGLE_KEY]"),
+        ("hf_", "[REDACTED_HF_TOKEN]"),
+        ("npm_", "[REDACTED_NPM_TOKEN]"),
+        ("pypi-", "[REDACTED_PYPI_TOKEN]"),
+        ("xoxb-", "[REDACTED_SLACK_TOKEN]"),
+        ("xoxp-", "[REDACTED_SLACK_TOKEN]"),
         ("Bearer ", "Bearer [REDACTED_TOKEN]"),
     ];
 
     for (pfx, replacement) in prefixes {
-        while let Some(idx) = out.find(pfx) {
-            let start = idx;
+        let mut cursor = 0usize;
+        while cursor < out.len() {
+            let Some(rel) = out[cursor..].find(pfx) else { break };
+            let start = cursor + rel;
             let rest = &out[start + pfx.len()..];
             let token_len = rest
                 .bytes()
@@ -249,8 +818,9 @@ pub fn sanitize_tool_output(raw: &str) -> (String, usize) {
                 let end = start + pfx.len() + token_len;
                 out.replace_range(start..end, replacement);
                 hits += 1;
+                cursor = start + replacement.len();
             } else {
-                break;
+                cursor = start + pfx.len();
             }
         }
     }
@@ -852,5 +1422,44 @@ mod tests {
             assert_eq!(d.decision, DecisionKind::Deny, "expected deny for {cmd}");
             assert_eq!(d.rule_id, "FS-001");
         }
+    }
+
+    #[test]
+    fn leak_scanner_catches_real_secrets_and_never_echoes_raw_values() {
+        let raw_sk = "sk-proj-RealTest9876543210AlphaBeta";
+        let raw_gh = "ghp_RealGitHubToken1234567890AbCdEf";
+        let raw_aws = "AKIAIOSFODNN7REALKEY";
+        let raw_bearer = "Bearer eyJhbGciOiJIUzI1NiJ9.Payload9876543210";
+        let raw_db = "postgres://admin:SuperSecretDb99@db.internal:5432/prod";
+        // Valid GB 11643-1999 checksum test ID (sum=122, 122%11=1 -> check[1]='0')
+        let valid_cn_id = "110105199001010010";
+
+        let sample = format!(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n{raw_sk}\n{raw_gh}\n{raw_aws}\nAuthorization: {raw_bearer}\n{raw_db}\nid={valid_cn_id}\npatient_records/case1.vcf\n"
+        );
+        let findings = scan_text_for_leaks(&sample);
+        let rule_ids: Vec<&str> = findings.iter().map(|f| f.rule_id).collect();
+        assert!(rule_ids.contains(&"LEAK-PRIVKEY"));
+        assert!(rule_ids.contains(&"LEAK-APIKEY"));
+        assert!(rule_ids.contains(&"LEAK-AUTH"));
+        assert!(rule_ids.contains(&"LEAK-PII"));
+        assert!(rule_ids.contains(&"LEAK-CONFIDENTIAL"));
+
+        for f in &findings {
+            assert!(!f.masked_hint.contains("RealTest9876543210AlphaBeta"));
+            assert!(!f.masked_hint.contains("RealGitHubToken1234567890AbCdEf"));
+            assert!(!f.masked_hint.contains("SuperSecretDb99"));
+            assert!(!f.masked_hint.contains("Payload9876543210"));
+            assert!(!f.masked_hint.contains(valid_cn_id));
+        }
+
+        // Placeholders and invalid checksum numbers must stay clean
+        let clean_text = concat!(
+            "let msg = \"sk-test-placeholder-0000000000\";\n",
+            "Authorization: Bearer example_placeholder_0000000000\n",
+            "timestamp=110105199001010019\n", // wrong checksum (should be 2)
+            "let x = task-1234567890abcdef;\n",
+        );
+        assert!(scan_text_for_leaks(clean_text).is_empty());
     }
 }
