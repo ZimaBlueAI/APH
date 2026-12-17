@@ -24,6 +24,7 @@ pub enum AgentKind {
     Windsurf,
     Cline,
     RooCode,
+    GrokBuild,
     Generic,
 }
 
@@ -48,6 +49,7 @@ impl AgentKind {
             "windsurf" => Ok(Self::Windsurf),
             "cline" => Ok(Self::Cline),
             "roo" | "roo-code" => Ok(Self::RooCode),
+            "grok" | "grok-build" | "grok_build" | "grokbot" => Ok(Self::GrokBuild),
             "generic" | "custom" => Ok(Self::Generic),
             other => Err(format!("Unsupported agent: {other}")),
         }
@@ -73,6 +75,7 @@ impl AgentKind {
             Self::Windsurf => "windsurf",
             Self::Cline => "cline",
             Self::RooCode => "roo-code",
+            Self::GrokBuild => "grok-build",
             Self::Generic => "generic",
         }
     }
@@ -735,6 +738,8 @@ mod tests {
         assert_eq!(AgentKind::parse("cw").unwrap(), AgentKind::CodeWhale);
         assert_eq!(AgentKind::parse("kimi-work").unwrap(), AgentKind::Kimi);
         assert_eq!(AgentKind::parse("lingma").unwrap(), AgentKind::QwenCode);
+        assert_eq!(AgentKind::parse("grok").unwrap(), AgentKind::GrokBuild);
+        assert_eq!(AgentKind::parse("grok-build").unwrap(), AgentKind::GrokBuild);
         assert_eq!(AgentKind::parse("generic").unwrap(), AgentKind::Generic);
     }
 }

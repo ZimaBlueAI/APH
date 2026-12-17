@@ -161,6 +161,7 @@ fn parse_agent_filter(raw: &str, filter: &mut Option<BTreeSet<String>>) {
             "gemini" => "gemini-cli",
             "roo" => "roo-code",
             "cw" | "codewhale" | "code-whale" => "codewhale",
+            "grok" | "grok-build" | "grok_build" | "grokbot" => "grok-build",
             "deepseek" | "dsh" | "deepseek-harness" => "deepseek-harness",
             "wb" | "workbuddy" => "workbuddy",
             "cb" | "codebuddy" => "codebuddy",
@@ -309,6 +310,11 @@ fn builtin_sources(home: &Path) -> Vec<SourceDef> {
     // CodeWhale (codewhale) — strictly excluding secrets/, config.toml, settings.toml, skills/
     push("codewhale", home.join(".codewhale").join("sessions"));
     push("codewhale", home.join(".codewhale").join("tasks"));
+
+    // Grok Build (grok-build) — strictly excluding byok.json and .grokbot daemon credentials
+    push("grok-build", home.join(".grok").join("agent-host-daemon").join("sessions"));
+    push("grok-build", home.join(".grok").join("agent-host-daemon").join("attempts"));
+    push("grok-build", home.join(".grok").join("agent-host-daemon").join("projects"));
 
     // Domestic AI coding agents & Work harnesses (strictly excluding auth/secrets/worktree/binary folders)
     // 1. DeepSeek Harness (deepseek-harness)

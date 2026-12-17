@@ -112,8 +112,14 @@ aph session --agent all             # 三端后台会话巡检（Codex 额外统
 aph uninstall                       # 卸载预览（--apply 执行）
 
 # 由 Agent Hook 调用（支持 --format standard | claude-code | antigravity）
-aph check --agent claude-code|codex|antigravity|opencode|codewhale|deepseek-harness|workbuddy|trae|qoder|generic
-aph sanitize                                      # PostToolUse 输出脱敏
+aph check --agent claude-code|codex|antigravity|grok-build|opencode|codewhale|deepseek-harness|workbuddy|trae|qoder|generic
+aph sanitize [--max-lines 80]                    # PostToolUse 密钥脱敏 + 超长日志省 Token 截断
+aph gate-stop [--verify-cmd "cargo test"]         # Persistent / Stop 确定性验收与预算封顶门禁
+
+# 提效、省 Token 与供应链安全（v0.2 新增）
+aph rules-audit [--include-global]                # 审计 AGENTS.md/CLAUDE.md 膨胀与可卸载到 Hook 的禁令
+aph rules-init [--target agents|claude|gemini]    # 生成 <=55 行高杠杆规则模板（含 GOAL/CONTEXT/BOUNDARY/VERIFY）
+aph skill-scan [--include-global]                 # 扫描 Skills/插件/MCP 中的隐藏注入、外传脚本与未锁版本 npm/npx
 ```
 
 ## 在多端 Agent 中接入（含国产客户端、OpenCode、CodeWhale）
@@ -122,6 +128,7 @@ aph sanitize                                      # PostToolUse 输出脱敏
 |---|---|---|---|
 | Claude Code | `aph check --agent claude-code` | `aph session scan --agent claude-code` | 已按 `hookSpecificOutput` 契约实现 |
 | Antigravity | `aph check --agent antigravity` | `aph session scan --agent antigravity` | 已按 `hooks.json` camelCase 契约实现 |
+| Grok Build (`grok`) | `aph check --agent grok-build --format standard` | `aph session scan --agent grok-build` | 见 [`adapters/grok-build`](adapters/grok-build/README.md)，注意手动开启内置沙箱 |
 | Codex | `aph check --agent codex --format standard` | `aph session --agent codex` | 需在当前 Codex 版本上实测 Hook 协议 |
 | OpenCode | `tool.execute.before` 插件（见 [`adapters/opencode`](adapters/opencode/README.md)） | `aph session scan --agent opencode` | 提供 TS 插件模板（`--format standard`），需在目标版本实测 |
 | CodeWhale | `aph check --agent codewhale --format standard` | `aph session scan --agent codewhale` | 提供接入模板（[`adapters/codewhale`](adapters/codewhale/README.md)），需在目标版本实测 |
@@ -145,7 +152,7 @@ aph sanitize                                      # PostToolUse 输出脱敏
 
 [`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨海外与国产主流 AI Agent 的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
 
-- **已内置支持的海外与开源 Agent**：`codex`、`claude-code`、`antigravity`、`opencode`、`codewhale`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`cline`、`roo-code`。
+- **已内置支持的海外与开源 Agent**：`codex`、`claude-code`、`antigravity`、`grok-build`（`~/.grok/agent-host-daemon/{sessions,attempts,projects}`）、`opencode`、`codewhale`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`cline`、`roo-code`。
 - **已内置支持的国产 Agent**：`deepseek-harness`（`~/.deepseek` + `@deepseek-ai/dsh-desktop`）、`workbuddy`（`~/.workbuddy` + `WorkBuddy/logs`）、`codebuddy`（`~/.codebuddy` + `CodeBuddy` / `CodeBuddyExtension`）、`trae`（`Trae` / `Trae CN` / `TRAE SOLO` / `~/.trae`）、`qoder`（`~/.qoder` / `~/.qoder-cn` + 桌面端日志）、`kimi`、`doubao`、`qwen-code` / `lingma`、`minimax`、`iflow`、`openclaw`（**严格仅扫会话与日志目录，默认排除 `.auth`、`secrets/`、`work/`、`binaries/` 与扩展安装目录**），并可继续通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入任意新 Agent。
 
 ```bash

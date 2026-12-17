@@ -5,7 +5,7 @@ use aph_core::{
     json_escape, normalize_payload, parse_json, AgentKind, DecisionKind, HookEventKind,
     NormalizedEvent, PolicyDecision,
 };
-use aph_detector::{evaluate_event, sanitize_tool_output};
+use aph_detector::{compact_tool_output, evaluate_event};
 use aph_policy::{parse_simple_toml, PolicyConfig};
 use std::env;
 use std::fs;
@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+mod advisor;
+mod gate;
 mod session;
 mod session_maint;
 
@@ -25,7 +27,7 @@ fn main() {
 
     match sub {
         "check" => cmd_check(&args[2..]),
-        "sanitize" => cmd_sanitize(),
+        "sanitize" => cmd_sanitize(&args[2..]),
         "doctor" => cmd_doctor(),
         "install" => cmd_install(&args[2..]),
         "uninstall" => cmd_uninstall(&args[2..]),
@@ -34,6 +36,30 @@ fn main() {
         "audit" => cmd_audit(&args[2..]),
         "test" => cmd_test(&args[2..]),
         "verify" => cmd_verify(),
+        "rules-audit" => {
+            if let Err(e) = advisor::cmd_rules_audit(&args[2..], &home_dir()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "rules-init" => {
+            if let Err(e) = advisor::cmd_rules_init(&args[2..]) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "skill-scan" => {
+            if let Err(e) = advisor::cmd_skill_scan(&args[2..], &home_dir()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "gate-stop" => {
+            if let Err(e) = gate::cmd_gate_stop(&args[2..], &aph_state_dir()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
         "session" => {
             if let Err(e) = session::run(&args[2..], &home_dir()) {
                 eprintln!("{e}");
@@ -51,8 +77,8 @@ fn main() {
 
 fn print_help() {
     println!(
-        "APH · Agent Privacy Hooks（智能体隐私门禁）v0.1.0 — ZimaBlueAI · Privacy by Enforcement.\n\
-         在 AI 编程智能体调用工具之前，于本地强制执行隐私与安全策略。\n\
+        "APH · Agent Privacy Hooks（智能体隐私门禁）v0.2.0 — ZimaBlueAI · Privacy by Enforcement.\n\
+         在 AI 编程智能体调用工具之前，于本地强制执行隐私、效率与安全门禁。\n\
          用法 / Usage:\n\
          \x20 aph doctor                         检测已安装的 Agent 及 Hook 能力 / Inspect agents & hooks\n\
          \x20 aph install --agent <name>         安装安全 Hook（默认干跑预览，加 --apply 写入）/ Preview or apply hook install\n\
@@ -62,12 +88,16 @@ fn print_help() {
          \x20 aph test --all                     运行 9 类安全测试体系 / Run all 9 security test categories\n\
          \x20 aph verify                         校验策略与 Hook 文件完整性 / Verify policy & hook integrity\n\
          \x20 aph uninstall [--apply]            卸载并恢复原始配置（默认干跑）/ Preview or restore backup\n\
+         \x20 aph rules-audit [--include-global] 审计 AGENTS.md / CLAUDE.md / GEMINI.md 膨胀与可卸载规则\n\
+         \x20 aph rules-init [--target ...]      生成 <55 行高杠杆精简规则模板（GOAL/CONTEXT/BOUNDARY/VERIFY）\n\
+         \x20 aph skill-scan [--include-global]  扫描 Skills、插件脚本与 MCP 配置中的注入/外传/供应链风险\n\
+         \x20 aph gate-stop [--verify-cmd ...]   Persistent / Stop 确定性验收与失控预算封顶门禁\n\
          \x20 aph session [--agent all|codex|claude-code|antigravity] [--hours 48]\n\
          \x20                                    后台会话与 Goal 只读巡检 / Read-only background session check\n\
          \x20 aph session scan|leaks|backup|clean|restore\n\
          \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复\n\
-         \x20 aph check [--agent ...]            PreToolUse 实时门禁检查（从 stdin 读取 JSON）\n\
-         \x20 aph sanitize                       PostToolUse 输出密钥脱敏"
+         \x20 aph check [--agent ...]            PreToolUse 实时门禁（含致命三要素 TRIFECTA-001 升级）\n\
+         \x20 aph sanitize [--max-lines N]       PostToolUse 密钥脱敏与超长输出头部/错误/尾部省 Token 截断"
     );
 }
 
@@ -244,7 +274,7 @@ fn cmd_install(args: &[String]) {
         }
     }
     let Some(agent) = agent else {
-        eprintln!("请指定 --agent <claude-code|codex|antigravity|opencode|codewhale|deepseek-harness|workbuddy|codebuddy|trae|qoder|kimi|doubao|qwen-code|minimax|generic>");
+        eprintln!("请指定 --agent <claude-code|codex|antigravity|grok-build|opencode|codewhale|deepseek-harness|workbuddy|codebuddy|trae|qoder|kimi|doubao|qwen-code|minimax|generic>");
         process::exit(2);
     };
 
@@ -261,6 +291,10 @@ fn cmd_install(args: &[String]) {
         AgentKind::Antigravity => (
             "adapters/antigravity/hooks.json",
             "适配说明：采用 Antigravity hooks.json 严格 camelCase 契约。",
+        ),
+        AgentKind::GrokBuild => (
+            "adapters/grok-build/README.md",
+            "适配说明：支持 Grok Build (--format standard)，同时建议手动核对 Landlock/Seatbelt 沙箱开关。",
         ),
         AgentKind::OpenCode => (
             "adapters/opencode/aph-opencode-plugin.example.ts",
@@ -691,6 +725,15 @@ fn cmd_check(args: &[String]) {
     );
 
     let decision = evaluate_event(&ev, &cfg, audit_id);
+    let trifecta_state_dir = audit_path
+        .as_ref()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(aph_state_dir);
+    let decision = if ev.session_id == "test" {
+        decision
+    } else {
+        gate::apply_trifecta_guard(&trifecta_state_dir.join("trifecta_state.tsv"), &ev, decision)
+    };
 
     let log_file = audit_path.unwrap_or_else(default_audit_log_path);
     let _ = write_audit_entry(&log_file, &ev, &decision, &cfg.audit);
@@ -704,14 +747,42 @@ fn cmd_check(args: &[String]) {
     println!("{out}");
 }
 
-fn cmd_sanitize() {
+fn cmd_sanitize(args: &[String]) {
+    let mut max_lines: usize = 0;
+    let mut keep_head: usize = 20;
+    let mut keep_tail: usize = 50;
+    let mut focus_errors = true;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--max-lines" if i + 1 < args.len() => {
+                max_lines = args[i + 1].parse().unwrap_or(0);
+                i += 2;
+            }
+            "--keep-head" if i + 1 < args.len() => {
+                keep_head = args[i + 1].parse().unwrap_or(20);
+                i += 2;
+            }
+            "--keep-tail" if i + 1 < args.len() => {
+                keep_tail = args[i + 1].parse().unwrap_or(50);
+                i += 2;
+            }
+            "--no-focus-errors" => {
+                focus_errors = false;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+
     let mut buf = String::new();
     if io::stdin().read_to_string(&mut buf).is_err() {
         println!("{{\"overwriteResult\":\"[APH sanitize read error]\"}}");
         return;
     }
-    let (clean, hits) = sanitize_tool_output(&buf);
-    if hits > 0 {
+    let (clean, changed) = compact_tool_output(&buf, max_lines, keep_head, keep_tail, focus_errors);
+    if changed {
         println!("{{\"overwriteResult\":\"{}\"}}", json_escape(&clean));
     } else {
         println!("{{}}");
