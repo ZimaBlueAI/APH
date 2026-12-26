@@ -74,7 +74,11 @@ try {
   }
   foreach ($f in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md', 'README.en.md', 'README.fr.md', 'CONTRIBUTING.md', 'CITATION.cff', 'robots.txt', 'TDM-RESERVATION.json')) {
     $src = Join-Path $rootDir $f
-    if (Test-Path $src) {
+    if ($f -like 'README*.md') {
+      # Use the bundled SVGs when reading the package offline.
+      $readme = [System.IO.File]::ReadAllText($src) -creplace 'src="https://cdn\.jsdelivr\.net/gh/ZimaBlueAI/APH@[0-9a-f]{40}/assets/', 'src="assets/'
+      [System.IO.File]::WriteAllText((Join-Path $stageDir $f), $readme)
+    } elseif (Test-Path $src) {
       Copy-Item -Path $src -Destination (Join-Path $stageDir $f) -Force
     }
   }

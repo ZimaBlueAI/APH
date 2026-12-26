@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="assets/aph-logo.svg"><img src="assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
+  <a href="assets/aph-logo.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/aph-architecture.fr.svg" width="840" alt="Les processus et journaux donnent un relevé d’activité. APH évalue les appels d’outils et peut signaler les modifications de fichiers.">
+  <a href="assets/aph-architecture.fr.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-architecture.fr.svg" width="840" alt="Les processus et journaux donnent un relevé d’activité. APH évalue les appels d’outils et peut signaler les modifications de fichiers."></a>
 </p>
 
 **Pour consulter l’activité, lancez `aph session` après l’installation.** Pour bloquer un appel, le client doit interroger `aph check` avant l’exécution de l’outil et appliquer la décision reçue.

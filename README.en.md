@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="assets/aph-logo.svg"><img src="assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
+  <a href="assets/aph-logo.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/aph-architecture.en.svg" width="840" alt="Process and log activity produces snapshots. Tool calls receive a policy decision. File changes can trigger alerts.">
+  <a href="assets/aph-architecture.en.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-architecture.en.svg" width="840" alt="Process and log activity produces snapshots. Tool calls receive a policy decision. File changes can trigger alerts."></a>
 </p>
 
 **To inspect activity, run `aph session` after installation.** To block a tool call, the client must invoke `aph check` before execution and enforce the returned decision.

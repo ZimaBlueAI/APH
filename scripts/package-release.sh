@@ -116,7 +116,10 @@ for image in aph-logo.svg aph-banner.svg aph-architecture.svg aph-architecture.e
   cp "$ROOT_DIR/assets/$image" "$STAGE_DIR/assets/"
 done
 for f in LICENSE COMMERCIAL-LICENSE.md NOTICE README.md README.en.md README.fr.md CONTRIBUTING.md CITATION.cff robots.txt TDM-RESERVATION.json; do
-  if [ -f "$ROOT_DIR/$f" ]; then
+  if [[ "$f" == README*.md ]]; then
+    # Use the bundled SVGs when reading the package offline.
+    sed -E 's|src="https://cdn\.jsdelivr\.net/gh/ZimaBlueAI/APH@[0-9a-f]{40}/assets/|src="assets/|g' "$ROOT_DIR/$f" > "$STAGE_DIR/$f"
+  elif [ -f "$ROOT_DIR/$f" ]; then
     cp "$ROOT_DIR/$f" "$STAGE_DIR/$f"
   fi
 done

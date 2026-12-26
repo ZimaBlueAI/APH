@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="assets/aph-logo.svg"><img src="assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
+  <a href="assets/aph-logo.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-banner.svg" width="100%" alt="APH · Agent Privacy Hooks"></a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/aph-architecture.svg" width="840" alt="进程和日志生成活动快照，工具调用交给策略判定，文件变化触发告警。">
+  <a href="assets/aph-architecture.svg"><img src="https://cdn.jsdelivr.net/gh/ZimaBlueAI/APH@f62c6a0cb8313bce49580c9d03a1ccca9ad3ad7d/assets/aph-architecture.svg" width="840" alt="进程和日志生成活动快照，工具调用交给策略判定，文件变化触发告警。"></a>
 </p>
 
 **只看活动，安装后直接运行 `aph session` 即可。** 如需拦截工具调用，客户端必须在执行前调用 `aph check`，并按返回结果放行、请求确认或拒绝。
