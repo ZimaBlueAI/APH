@@ -9,10 +9,13 @@
 
 ## 原生版：`aph session`
 
-APH 把同一套思路做进了 Rust 二进制，并扩展到三个客户端：
+Rust 版按本机进程名和日志修改时间巡检。完整选项见[用户手册](../../docs/user-guide.html#monitor)。
 
 ```bash
-aph session                        # 默认巡检 codex / claude-code / antigravity，最近 48 小时
+aph session                        # 最近 48 小时，默认收起未检测到的工具
+aph session --list                 # 区分进程名匹配和已配置日志来源
+aph session --agent cursor,trae,qodor,orca,codewhale,dsh,opencode --watch 5
+aph session --submodules "./submodules" --format json
 aph session --agent codex          # 只看 Codex：额外统计 goal 触发次数与 usage_limit_exceeded
 aph session --agent claude-code    # 只看 Claude Code：~/.claude/projects 下的会话日志活动
 aph session --agent antigravity    # 只看 Antigravity：~/.gemini/antigravity/brain 下的会话日志活动

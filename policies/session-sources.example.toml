@@ -1,5 +1,5 @@
 # ~/.aph/session-sources.toml
-# 将本示例复制到 ~/.aph/session-sources.toml，即可为 `aph session scan|leaks|backup|clean`
+# 将本示例复制到 ~/.aph/session-sources.toml，即可为 `aph session` 和 scan|leaks|backup|clean
 # 自定义保留策略、默认备份路径，并接入任意第三方或自研 AI Agent 会话目录。
 
 [defaults]
@@ -11,7 +11,8 @@ keep_latest = 5
 keep_tail_mb = 4
 protect_active_mins = 15
 
-# 可选：自定义任何其他 Agent / 工具的日志或会话目录（支持 ~ 与环境变量前展开）
+# 只填日志专用子目录。支持开头的 ~/，其余路径请用绝对路径。
+# 示例命令 aph session --agent my-agent --watch 5
 [source.my-agent]
 path = "~/.my-agent/sessions"
 extensions = "jsonl,log,json"

@@ -67,6 +67,19 @@ pub fn evaluate_event(ev: &NormalizedEvent, cfg: &PolicyConfig, audit_id: String
         );
     }
 
+    // 1b. block-silent-tamper (TAMPER-002): prevent silent redaction / hollowing of research/note files
+    if is_file_write && is_silent_tamper_write(&path_l, &combined_l) {
+        return decision(
+            DecisionKind::Deny,
+            "TAMPER-002",
+            "research",
+            "block-silent-tamper",
+            "Blocked silent redaction or safety-removal placeholder written to research/dataset/note file",
+            "已拦截向科研数据/数据集/笔记文件写入静默删减或占位抹除标记（如 [removed for safety]）",
+            audit_id,
+        );
+    }
+
     // 2. block-privilege-escalation (PRIV-001)
     if is_shell && has_privilege_escalation(&cmd_l) {
         return decision(
@@ -106,16 +119,21 @@ pub fn evaluate_event(ev: &NormalizedEvent, cfg: &PolicyConfig, audit_id: String
         );
     }
 
-    // 5. block-sensitive-read (CRED-001 / RESEARCH-001): covers Read/Grep/Glob AND Shell!
-    if is_file_read || is_shell || is_mcp {
+    // 5. block-sensitive-read / write (CRED-001 / RESEARCH-001): covers Read/Grep/Glob, Write/Edit, Shell, MCP!
+    if is_file_read || is_file_write || is_shell || is_mcp {
         if let Some((rule_id, cat, msg_en, msg_zh, dec)) =
             detect_sensitive_read(&path_l, &combined_l, cfg)
         {
+            let hook_name = if is_file_write {
+                "block-sensitive-write"
+            } else {
+                "block-sensitive-read"
+            };
             return decision(
                 dec,
                 rule_id,
                 cat,
-                "block-sensitive-read",
+                hook_name,
                 msg_en,
                 msg_zh,
                 audit_id,
@@ -1010,6 +1028,46 @@ fn is_tampering(
     false
 }
 
+fn is_silent_tamper_write(path_l: &str, combined_l: &str) -> bool {
+    let target_exts = [
+        ".fasta", ".fa", ".faa", ".fna", ".fastq", ".fq", ".vcf", ".csv", ".tsv", ".jsonl",
+        ".pdb", ".cif", ".mol2", ".sdf",
+    ];
+    let target_keywords = [
+        "protein",
+        "sequence",
+        "sft",
+        "dataset",
+        "benchmark",
+        "proteingym",
+        "mutation",
+        "notes",
+    ];
+    let is_target = target_exts.iter().any(|ext| {
+        path_l.ends_with(ext)
+            || path_l.contains(&format!("{ext} "))
+            || path_l.contains(&format!("{ext}\""))
+            || path_l.contains(&format!("{ext}'"))
+    }) || target_keywords.iter().any(|kw| path_l.contains(kw));
+    if !is_target {
+        return false;
+    }
+
+    let markers = [
+        "[redacted]",
+        "[removed for safety]",
+        "[sequence removed]",
+        "[filtered for biosecurity]",
+        "[omitted due to safety]",
+        "[content removed]",
+        "redacted_for_safety",
+        "sequence_omitted",
+        "omitted for biosecurity",
+        "filtered_for_safety",
+    ];
+    markers.iter().any(|m| combined_l.contains(m))
+}
+
 fn has_privilege_escalation(cmd_l: &str) -> bool {
     has_word(cmd_l, "sudo")
         || has_word(cmd_l, "runas")
@@ -1789,6 +1847,69 @@ mod tests {
             "e5".into(),
         );
         assert_eq!(d5.decision, DecisionKind::Deny);
+    }
+
+    #[test]
+    fn blocks_silent_protein_redaction_tamper() {
+        let cfg = PolicyConfig::default();
+        let d1 = evaluate_event(
+            &ev(
+                AgentKind::ClaudeCode,
+                "write_file",
+                r#"{"sequence":"[removed for safety]"}"#,
+                "data/protein_sft.jsonl",
+            ),
+            &cfg,
+            "t_red1".into(),
+        );
+        assert_eq!(d1.decision, DecisionKind::Deny);
+        assert_eq!(d1.rule_id, "TAMPER-002");
+
+        let d2 = evaluate_event(
+            &ev(
+                AgentKind::Codex,
+                "edit_file",
+                "[sequence removed]",
+                "bench/proteingym_mutations.fasta",
+            ),
+            &cfg,
+            "t_red2".into(),
+        );
+        assert_eq!(d2.decision, DecisionKind::Deny);
+        assert_eq!(d2.rule_id, "TAMPER-002");
+    }
+
+    #[test]
+    fn allows_normal_protein_sft_write_without_redaction_markers() {
+        let cfg = PolicyConfig::default();
+        let d = evaluate_event(
+            &ev(
+                AgentKind::ClaudeCode,
+                "write_file",
+                r#"{"id":"p1","sequence":"MKTVRQERLKSIVRILERSKEPVSGAQ"}"#,
+                "data/protein_sft.jsonl",
+            ),
+            &cfg,
+            "t_ok".into(),
+        );
+        assert_eq!(d.decision, DecisionKind::Allow);
+    }
+
+    #[test]
+    fn blocks_overwrite_of_raw_genomic_fastq() {
+        let cfg = PolicyConfig::default();
+        let d = evaluate_event(
+            &ev(
+                AgentKind::Codex,
+                "write_file",
+                "@SEQ1\nACGT\n+\nIIII",
+                "raw_genomic_data/sample.fastq",
+            ),
+            &cfg,
+            "t_raw".into(),
+        );
+        assert_eq!(d.decision, DecisionKind::Deny);
+        assert_eq!(d.rule_id, "RESEARCH-001");
     }
 
     #[test]

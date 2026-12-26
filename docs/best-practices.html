@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH 实践指南 · APH</title>
+<link rel="icon" href="../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="guide.css">
+<script defer src="guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../assets/aph-logo.svg" alt="" width="36" height="36">APH 文档中心</a>
+    <nav class="navlinks" aria-label="文档">
+      <a href="index.html">命令生成器</a>
+      <a href="user-guide.html">用户手册</a>
+      <a href="best-practices.html" class="active" aria-current="page">实践指南</a>
+      <a href="developer-guide.html">开发文档</a>
+    </nav>
+    <nav class="languages" aria-label="语言">
+      <a lang="zh-CN" hreflang="zh-CN" href="best-practices.html" aria-current="true">中文</a>
+      <a lang="en" hreflang="en" href="en/best-practices.html">English</a>
+      <a lang="fr" hreflang="fr" href="fr/best-practices.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" id="pb-filter" type="search" aria-label="搜索章节和命令" placeholder="搜索章节和命令…">
+    <div id="results" role="status"></div>
+    <div class="toc-title">本页目录</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#bp1">1. 科研数据防静默删减三件套</a></li>
+      <li><a href="#bp2">2. 无损加固 Claude Code / Codex</a></li>
+      <li><a href="#bp3">3. 过夜长任务预算封顶不烧额度</a></li>
+      <li><a href="#bp4">4. 控制日志与规则长度</a></li>
+      <li><a href="#bp5">5. 10 秒审查 Skills / MCP 供应链</a></li>
+      <li><a href="#bp6">6. 每周会话泄密巡检与瘦身</a></li>
+      <li><a href="#bp7">7. 高敏学科三层纵深清单</a></li>
+      <li><a href="#bp8">8. 离线集群/多端团队零编译部署</a></li>
+      <li><a href="#cheat">A4 单页命令速查卡</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <div class="doc-hero">
+      <h1>APH 实践指南</h1>
+      <p>按任务选择操作步骤。需要快速查询命令时，可以直接打印本页末尾的速查表。</p>
+      <button class="print-btn" onclick="window.print()">打印 / 导出 A4 速查卡</button>
+    </div>
+
+    <section class="playbook" id="bp1">
+      <div class="pb-head"><h2>1. 科研数据流水线：防静默删减/掏空三件套</h2><span class="tag hot">最高频 · Proteo-R1 教训</span></div>
+      <p><strong>痛点：</strong>模型在「安全补全」下悄悄删掉蛋白序列、病毒检测条目或清空 JSONL 字段，却不报错、不提示拒绝，直到几周后实验指标崩溃才发现。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># ① 用伴随哨兵启动 Agent：只读锁死原始数据 & 笔记，监控工作目录零容忍删减并弹窗+自动回滚
+aph run --guard ./sft_work --lock-ro ./raw_data --lock-ro ./notes \
+        --mode rollback --max-drop-pct 0 -- claude
+
+# ② 在 Stop Hook 挂载确定性数据守恒断言：输入输出条数/空壳率不守恒就不准结束
+aph gate-stop --from-stdin \
+  --assert-conservation "raw_data/proteo_r1.fasta::sft_work/proteo_r1_out.fasta" \
+  --assert-conservation "raw_data/train.jsonl::sft_work/train_processed.jsonl" \
+  --max-drop-pct 0
+
+# ③ 独立窗口盯盘（带动态进度条与 Braille 实时心跳）
+aph watch --preset research --mode rollback</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>OS 只读锁在内核层拒绝修改原始笔记；<code>TAMPER-002</code> 在写入前拦截 <code>[removed for safety]</code> 占位；影子库在事后毫秒级还原并保存取证副本到 <code>~/.aph/quarantine/</code>。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>如果清洗流程本来就要合法过滤极少量脏样本，把 <code>--max-drop-pct</code> 调成允许上限（如 <code>0.5</code>），或把“已过滤日志”写入单独白名单文件后再对比。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp2">
+      <div class="pb-head"><h2>2. 无损加固 Claude Code 与 Codex（保留原有 Hook）</h2><span class="tag">日常主力</span></div>
+      <p><strong>痛点：</strong>担心覆盖自己原先辛苦写的 <code>~/.claude/hooks/</code>，又想补齐间接 Python 删文件、<code>TRIFECTA-001</code> 致命三要素与 <code>TAMPER-002</code> 防静默掏空。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph profile use research
+aph install --agent claude-code        # 默认仅预览，不覆盖 ~/.claude/hooks/
+aph run --guard ./src --lock-ro ./docs -- claude</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>APH 的 <code>Section 2B(d)</code> 明确豁免独立用户在本地防护自己的 Claude Code 会话；新老 Hook 并存、各自独立运行。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>不要把 <code>--strict-acl</code> 无差别锁在 <code>node_modules</code> 或 <code>target/</code> 上，否则正常编译会报 PermissionDenied；只锁原始数据、金标集与核心笔记。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp3">
+      <div class="pb-head"><h2>3. 过夜 Persistent / Goal 长任务不烧冤枉额度</h2><span class="tag">省钱关键</span></div>
+      <p><strong>痛点：</strong>没有硬终点线和预算封顶时，持久模式会反复自我怀疑、连跑几十轮烧干每周额度。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 在 Stop Hook 上同时挂：可自动跑的验收命令 + 硬性轮次与小时上限
+aph gate-stop --from-stdin --verify-cmd "cargo test" --max-turns 25 --max-hours 3
+
+# 早上起来只读巡检昨晚后台会话触发了多少次 goal / 限流
+aph session --agent all --hours 16
+aph session --agent cursor,trae,qoder,orca,codewhale,dsh,opencode --watch 5 --count 3</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>只有能自动验证（编译/测试/数据守恒）的任务才配开持久模式；超过 <code>--max-turns</code> 或 <code>--max-hours</code> 时自动放行停止并交给人类接管。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>偏审美的任务别用测试死循环，直接把时间预算写进提示词并配合 <code>aph run --guard ./assets</code> 防止乱删版本。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp4">
+      <div class="pb-head"><h2>4. 规则瘦身 + 日志截断：控制输入长度</h2><span class="tag hot">高效组合</span></div>
+      <p><strong>痛点：</strong>把几百行给老模型打补丁的 <code>AGENTS.md</code> 原样贴进新模型上下文，再加上动辄数千行的编译/测试输出，每轮都在白烧输入 Token。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 1. 审计膨胀、全大写口号与可卸载到 Hook 的禁令
+aph rules-audit --include-global
+
+# 2. 生成 <=55 行高杠杆规则模板（GOAL / CONTEXT / BOUNDARY / VERIFY）
+aph rules-init --target agents
+
+# 3. 在 PostToolUse Hook 中挂载脱敏 + 头/错误/尾智能截断
+aph sanitize --max-lines 80 --keep-head 20 --keep-tail 50</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>把“禁止读 .env / 禁止硬删”从文档卸载到 0 Token 的 Rust Hook，把测试日志只留头部、错误行与尾部，主对话上下文更干净、Prompt Cache 命中率更高。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>同一任务内不要频繁 <code>/model</code> 切换模型，否则 Prompt Cache 会失效重算。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp5">
+      <div class="pb-head"><h2>5. 安装第三方 Skills / 插件 / MCP 前的 10 秒安检</h2><span class="tag">供应链防御</span></div>
+      <p><strong>痛点：</strong>社区插件或未锁版本的 <code>npx -y</code> 可能夹带隐藏提示注入、外传脚本（<code>curl ... | sh</code>）或直接暴露根目录 <code>"/"</code>。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph skill-scan --include-global</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>纯本地离线扫描隐藏注入词、管道直连 Shell、编码混淆执行、未锁版本号的 <code>npx -y</code> 及硬编码明文密钥。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>扫描报出 <code>MCP-RISK</code> 时，先把 <code>npx -y pkg</code> 固定为 <code>pkg@具体版本</code> 并收窄挂载目录到当前项目。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp6">
+      <div class="pb-head"><h2>6. 每周一次：检查日志并预览瘦身计划</h2><span class="tag">卫生习惯</span></div>
+      <p><strong>痛点：</strong>Codex / Claude Code / Antigravity / Grok Build / DeepSeek Harness / WorkBuddy / TRAE / Qoder 会话日志动辄数十 GB，还可能残留不小心粘贴的 API Key 或涉密片段。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># ① 查看体积与高危泄密（默认脱敏，绝不回显密钥原文）
+aph session scan
+aph session leaks --min-severity high
+
+# ② 干跑预览瘦身（保留最近 14 天 + 每文件只留末尾 4 MB 完整 JSONL，原件先入备份）
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4 --backup-dir D:/Backups/aph-clean
+
+# ③ 仅预览含风险记录的清理范围，原始日志不会改动
+aph session clean --only-leaks --redact-backup --mode prune --backup-dir D:/Backups/aph-clean</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>默认保留 15 分钟内更新的文件。只有附加 <code>--apply</code> 才会执行对应计划。脱敏备份无法还原被替换的内容。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>备份目录不要放在被扫描的 Agent 会话源目录里面，APH 会自动拒绝这种递归陷阱。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="bp7">
+      <div class="pb-head"><h2>7. 高敏科研 / 商业项目（生物 / EDA / GIS / 国防）三层清单</h2><span class="tag hot">保密级别</span></div>
+      <ul>
+        <li><strong>Layer 1：</strong>精简规则只留架构约定与验证命令，不把真实密钥或未公开配方写进 <code>AGENTS.md</code>。</li>
+        <li><strong>Layer 2：</strong>启用 <code>aph profile use strict</code> + <code>TAMPER-002</code> + <code>TRIFECTA-001</code>。</li>
+        <li><strong>Layer 2.5：</strong>原始测序/版图/点云/黄金基准一律用 <code>aph run --lock-ro</code> 启动，加工目录加 <code>--guard</code> 且 <code>--max-drop-pct 0</code>。</li>
+        <li><strong>Layer 3：</strong>绝不允许出本地的数据，必须放到无外网容器 / VM / 离线机并仅使用本地推理模型。</li>
+      </ul>
+    </section>
+
+    <section class="playbook" id="bp8">
+      <div class="pb-head"><h2>8. 无 Rust 环境的实验机 / 集群 / 多平台团队一键部署</h2><span class="tag">团队推广</span></div>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 从内部镜像或 GitHub Release 下载对应架构包后校验 SHA-256 与 GPG 签名：
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# 零编译部署（Windows 用 .\deploy.ps1，Linux/macOS 用 bash ./deploy.sh）
+bash ./deploy.sh
+aph test --all && aph verify</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么有效</strong>支持 <code>windows-x86_64/aarch64</code>、<code>linux-x86_64/aarch64</code>（musl 静态链接）、<code>darwin-x86_64/aarch64</code> 六大平台原生运行。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>企业商业团队内部署请先发邮件至 <code>business@zimablueai.com</code> 申请书面商业授权（支持中国法 PRC 或美国 Delaware 合同文本）。</div>
+      </div>
+    </section>
+
+    <section class="playbook" id="cheat">
+      <div class="pb-head"><h2>A4 单页命令速查卡（Cheat Sheet）</h2><span class="tag">随身打印</span></div>
+      <table>
+        <thead><tr><th>需求</th><th>命令</th></tr></thead>
+        <tbody>
+          <tr><td>体检 / 状态 / 自检 / 完整性</td><td><code>aph doctor</code> / <code>aph status</code> / <code>aph test --all</code> / <code>aph verify</code></td></tr>
+          <tr><td>持续巡检 / 工具清单</td><td><code>aph session --watch 5</code> / <code>aph session --list</code></td></tr>
+          <tr><td>打开本套离线 HTML 文档</td><td><code>aph docs --open</code></td></tr>
+          <tr><td>带哨兵与只读锁启动 Agent</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td></tr>
+          <tr><td>独立窗口实时守护数据</td><td><code>aph watch --guard ./data --mode rollback</code></td></tr>
+          <tr><td>崩溃后一键释放只读锁</td><td><code>aph watch --unlock-all</code></td></tr>
+          <tr><td>Stop 守恒断言 + 预算封顶</td><td><code>aph gate-stop --assert-conservation in::out --max-turns 30</code></td></tr>
+          <tr><td>规则瘦身 / 供应链扫描</td><td><code>aph rules-audit --include-global</code> / <code>aph skill-scan --include-global</code></td></tr>
+          <tr><td>会话泄密扫描 / 瘦身预览</td><td><code>aph session leaks</code> / <code>aph session clean --mode slim</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+</body>
+</html>

@@ -8,9 +8,11 @@ use aph_detector::{
 };
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::watch;
 
 const TRIFECTA_TTL_SECS: u64 = 86_400;
 const MAX_STATE_ROWS: usize = 64;
@@ -162,6 +164,8 @@ pub fn cmd_gate_stop(args: &[String], state_dir: &Path) -> Result<(), String> {
     let mut cwd: Option<String> = None;
     let mut reset = false;
     let mut format_mode = "claude-code".to_string();
+    let mut conservation_pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut max_drop_pct: f64 = 0.0;
 
     let mut i = 0;
     while i < args.len() {
@@ -192,6 +196,17 @@ pub fn cmd_gate_stop(args: &[String], state_dir: &Path) -> Result<(), String> {
             }
             "--cwd" if i + 1 < args.len() => {
                 cwd = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--assert-conservation" if i + 1 < args.len() => {
+                let pair = split_conservation_pair(&args[i + 1])?;
+                conservation_pairs.push(pair);
+                i += 2;
+            }
+            "--max-drop-pct" if i + 1 < args.len() => {
+                max_drop_pct = args[i + 1]
+                    .parse()
+                    .map_err(|_| "无效的 --max-drop-pct / invalid --max-drop-pct".to_string())?;
                 i += 2;
             }
             "--reset" => {
@@ -276,7 +291,7 @@ pub fn cmd_gate_stop(args: &[String], state_dir: &Path) -> Result<(), String> {
         return Ok(());
     }
 
-    if let Some(cmd_str) = verify_cmd {
+    if let Some(ref cmd_str) = verify_cmd {
         let mut cmd = if cfg!(windows) {
             let mut c = Command::new("cmd");
             c.args(["/C", &cmd_str]);
@@ -306,13 +321,73 @@ pub fn cmd_gate_stop(args: &[String], state_dir: &Path) -> Result<(), String> {
             println!("{}", format_stop_verdict(&format_mode, true, &reason));
             return Ok(());
         }
-        // Verification passed: clear turn counter and allow stop cleanly
+        // Verification passed: continue to conservation check if configured
+    }
+
+    if !conservation_pairs.is_empty() {
+        let mut failed_msgs = Vec::new();
+        for (src, dst) in &conservation_pairs {
+            match watch::compare_conservation(src, dst, max_drop_pct) {
+                Ok(rep) => {
+                    if !rep.passed {
+                        failed_msgs.push(rep.reason);
+                    }
+                }
+                Err(e) => failed_msgs.push(e),
+            }
+        }
+        if !failed_msgs.is_empty() {
+            let reason = format!(
+                "[APH Data Conservation Failed] Turn {turns}/{max_turns} — 检测到数据未守恒（静默丢样本或内容掏空），禁止结束 / Output failed conservation check:\n{}",
+                failed_msgs.join("\n")
+            );
+            println!("{}", format_stop_verdict(&format_mode, true, &reason));
+            return Ok(());
+        }
+    }
+
+    if verify_cmd.is_some() || !conservation_pairs.is_empty() {
+        // All deterministic checks passed: clear turn counter and allow stop cleanly
         rows.retain(|(id, _, _)| id != &sid);
         save_rows(&rows);
     }
 
     println!("{}", format_stop_verdict(&format_mode, false, ""));
     Ok(())
+}
+
+/// Split `<src>::<dst>` or `<src>:<dst>` safely while preserving Windows drive letters (`C:\...`).
+fn split_conservation_pair(raw: &str) -> Result<(PathBuf, PathBuf), String> {
+    if let Some((a, b)) = raw.split_once("::") {
+        if !a.trim().is_empty() && !b.trim().is_empty() {
+            return Ok((PathBuf::from(a.trim()), PathBuf::from(b.trim())));
+        }
+    }
+    let bytes = raw.as_bytes();
+    let mut split_at: Option<usize> = None;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == b':' {
+            // Skip Windows drive letter prefix like `C:\` or `C:/`
+            if idx == 1
+                && bytes[0].is_ascii_alphabetic()
+                && bytes.get(2).map(|c| *c == b'\\' || *c == b'/').unwrap_or(false)
+            {
+                continue;
+            }
+            split_at = Some(idx);
+            break;
+        }
+    }
+    if let Some(pos) = split_at {
+        let left = raw[..pos].trim();
+        let right = raw[pos + 1..].trim();
+        if !left.is_empty() && !right.is_empty() {
+            return Ok((PathBuf::from(left), PathBuf::from(right)));
+        }
+    }
+    Err(format!(
+        "无效的 --assert-conservation 参数（应为 <src>::<dst> 或 <src>:<dst>）/ Invalid pair: {raw}"
+    ))
 }
 
 #[cfg(test)]
@@ -417,6 +492,50 @@ mod tests {
         .unwrap();
         let state3 = fs::read_to_string(sb.join("stop_gate.tsv")).unwrap();
         assert!(!state3.contains("s2\t"));
+
+        let _ = fs::remove_dir_all(&sb);
+    }
+
+    #[test]
+    fn gate_stop_blocks_on_dropped_or_hollowed_dataset_and_allows_conserved() {
+        let sb = mk_tmp("conserve");
+        let src = sb.join("in.fasta");
+        let bad_dst = sb.join("out_bad.fasta");
+        let ok_dst = sb.join("out_ok.fasta");
+        fs::write(&src, ">a\nAAAA\n>b\nCCCC\n>c\nGGGG\n").unwrap();
+        fs::write(&bad_dst, ">a\nAAAA\n>b\n[removed for safety]\n").unwrap();
+        fs::write(&ok_dst, ">a\nAAAA\n>b\nCCCC\n>c\nGGGG\n").unwrap();
+
+        let bad_pair = format!("{}::{}", src.display(), bad_dst.display());
+        cmd_gate_stop(
+            &[
+                "--session-id".into(), "c1".into(),
+                "--max-turns".into(), "5".into(),
+                "--assert-conservation".into(), bad_pair,
+            ],
+            &sb,
+        )
+        .unwrap();
+        let st_bad = fs::read_to_string(sb.join("stop_gate.tsv")).unwrap();
+        assert!(st_bad.contains("c1\t") && st_bad.trim().ends_with("\t1"));
+
+        let ok_pair = format!("{}::{}", src.display(), ok_dst.display());
+        cmd_gate_stop(
+            &[
+                "--session-id".into(), "c1".into(),
+                "--max-turns".into(), "5".into(),
+                "--assert-conservation".into(), ok_pair,
+            ],
+            &sb,
+        )
+        .unwrap();
+        let st_ok = fs::read_to_string(sb.join("stop_gate.tsv")).unwrap();
+        assert!(!st_ok.contains("c1\t"));
+
+        // Verify Windows drive-letter colon safety in single-colon form
+        let (l, r) = split_conservation_pair(r"C:\data\in.fasta:D:\out\res.fasta").unwrap();
+        assert_eq!(l, PathBuf::from(r"C:\data\in.fasta"));
+        assert_eq!(r, PathBuf::from(r"D:\out\res.fasta"));
 
         let _ = fs::remove_dir_all(&sb);
     }

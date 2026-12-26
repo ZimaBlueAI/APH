@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bonnes pratiques avec APH · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">Documentation APH</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html">Commandes</a>
+      <a href="user-guide.html">Guide utilisateur</a>
+      <a href="best-practices.html" class="active" aria-current="page">Bonnes pratiques</a>
+      <a href="developer-guide.html">Développement</a>
+    </nav>
+    <nav class="languages" aria-label="Langue">
+      <a lang="zh-CN" hreflang="zh-CN" href="../best-practices.html">中文</a>
+      <a lang="en" hreflang="en" href="../en/best-practices.html">English</a>
+      <a lang="fr" hreflang="fr" href="best-practices.html" aria-current="true">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" type="search" aria-label="Rechercher dans ce guide" placeholder="Rechercher dans ce guide">
+    <div id="results" role="status"></div>
+    <div class="toc-title">Sur cette page</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#bp1">1. Protéger les données</a></li>
+      <li><a href="#bp2">2. Hooks existants</a></li>
+      <li><a href="#bp3">3. Tâches de nuit</a></li>
+      <li><a href="#bp4">4. Contexte plus court</a></li>
+      <li><a href="#bp5">5. Skills et MCP</a></li>
+      <li><a href="#bp6">6. Revue hebdomadaire</a></li>
+      <li><a href="#bp7">7. Espaces sensibles</a></li>
+      <li><a href="#bp8">8. Paquets précompilés</a></li>
+      <li><a href="#cheat">Aide-mémoire</a></li>
+    </ul>
+  </aside>
+  <main>
+    <div class="doc-hero">
+      <h1>Bonnes pratiques avec APH</h1>
+      <p>Huit procédures pour le travail quotidien. Relisez chaque commande avant de la lancer. L’<a href="#cheat">aide-mémoire</a> s’imprime séparément.</p><button class="print-btn" onclick="window.print()">Imprimer l’aide-mémoire</button>
+    </div>
+    <section class="playbook" id="bp1">
+      <h2>1. Détecter les entrées manquantes ou vides</h2>
+      <p>Travaillez sur une copie. La première commande lance un client surveillé. La deuxième se place dans le hook Stop. La dernière lance une surveillance indépendante. Adaptez les chemins et utilisez un shell POSIX pour les commandes multilignes.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph run --guard ./sft_work --lock-ro ./raw_data --lock-ro ./notes \
+        --mode rollback --max-drop-pct 0 -- claude
+
+aph gate-stop --from-stdin \
+  --assert-conservation "raw_data/proteo_r1.fasta::sft_work/proteo_r1_out.fasta" \
+  --assert-conservation "raw_data/train.jsonl::sft_work/train_processed.jsonl" \
+  --max-drop-pct 0
+
+aph watch --preset research --mode rollback</pre></div>
+      <p>Les verrous en lecture seule protègent les entrées. Les copies initiales permettent la restauration et <code>TAMPER-002</code> contrôle les marqueurs de suppression. Examinez les fichiers ignorés et la quarantaine.</p>
+      <div class="callout warn">La restauration réécrit les fichiers surveillés. En cas de filtrage volontaire, documentez la perte admise et indiquez explicitement <code>--max-drop-pct</code>.</div>
+    </section>
+    <section class="playbook" id="bp2">
+      <h2>2. Conserver les hooks Claude Code et Codex</h2>
+      <p>Sauvegardez les paramètres du client. Choisissez le profil, examinez l’adaptateur et protégez seulement les dossiers stables. Pour Codex, utilisez <code>aph install --agent codex</code>.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph profile use research
+aph install --agent claude-code
+aph run --guard ./src --lock-ro ./docs -- claude</pre></div>
+      <p>Fusionnez les hooks manuellement et testez un événement bénin. Vérifiez que le client applique la décision. Conservez les droits d’écriture sur les dossiers de compilation comme <code>target</code> et <code>node_modules</code>.</p>
+    </section>
+    <section class="playbook" id="bp3">
+      <h2>3. Limiter les tentatives sans supervision</h2>
+      <p>Utilisez la première commande comme hook Stop lorsque le résultat est vérifiable automatiquement. Les suivantes examinent l’activité récente et produisent trois relevés.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph gate-stop --from-stdin --verify-cmd "cargo test" --max-turns 25 --max-hours 3
+
+aph session --agent all --hours 16
+aph session --agent cursor,trae,qoder,orca,codewhale,dsh,opencode --watch 5 --count 3</pre></div>
+      <p>Les plafonds permettent au client de s’arrêter pour une vérification humaine. Consultez l’état du Goal et les dépenses dans le client. Les journaux seuls ne prouvent ni l’exécution ni le coût.</p>
+    </section>
+    <section class="playbook" id="bp4">
+      <h2>4. Réduire le volume de règles et de journaux</h2>
+      <p>Repérez les consignes répétées, examinez le modèle de règles et conservez le contexte, les contraintes et les vérifications utiles. Fournissez l’entrée PostToolUse à la dernière commande.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph rules-audit --include-global
+
+aph rules-init --target agents
+
+aph sanitize --max-lines 80 --keep-head 20 --keep-tail 50</pre></div>
+      <p>Vérifiez que la sortie raccourcie conserve les erreurs utiles. Gardez les journaux d’origine en local pour le diagnostic.</p>
+    </section>
+    <section class="playbook" id="bp5">
+      <h2>5. Examiner les intégrations tierces</h2>
+      <p>Contrôlez les réglages globaux et ceux du projet avant d’activer un skill, une extension ou un serveur MCP.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph skill-scan --include-global</pre></div>
+      <p>Examinez les consignes cachées, les versions non fixées, les commandes encodées, les identifiants intégrés et les montages trop larges. En cas de <code>MCP-RISK</code>, vérifiez la version du paquet et limitez les montages au projet.</p>
+    </section>
+    <section class="playbook" id="bp6">
+      <h2>6. Examiner les journaux et simuler le nettoyage</h2>
+      <p>Commencez par l’espace occupé et les alertes de gravité élevée. Simulez ensuite deux opérations distinctes. Adaptez le dossier de sauvegarde à votre système.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>aph session scan
+aph session leaks --min-severity high
+
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4 --backup-dir D:/Backups/aph-clean
+
+aph session clean --only-leaks --redact-backup --mode prune --backup-dir D:/Backups/aph-clean</pre></div>
+      <div class="callout warn">Conservez les sauvegardes hors des dossiers analysés. Par défaut, les fichiers modifiés depuis moins de 15 minutes sont protégés. Ajouter <code>--apply</code> peut réduire ou supprimer les originaux. Une sauvegarde expurgée ne restitue pas le texte masqué.</div>
+    </section>
+    <section class="playbook" id="bp7">
+      <h2>7. Espaces sensibles</h2>
+      <ul>
+        <li>Réservez les règles aux conventions d’architecture et aux commandes de vérification. N’y placez aucun secret.</li>
+        <li>Choisissez <code>aph profile use strict</code> et testez la réaction de l’hôte aux règles <code>TAMPER-002</code> et <code>TRIFECTA-001</code>.</li>
+        <li>Utilisez <code>--lock-ro</code> pour les références et <code>--guard</code> pour les fichiers de travail. Vérifiez les copies disponibles avant toute restauration.</li>
+        <li>Si les données doivent rester locales, isolez l’environnement du réseau et utilisez une inférence locale.</li>
+      </ul>
+    </section>
+    <section class="playbook" id="bp8">
+      <h2>8. Déployer sans installer Rust</h2>
+      <p>Choisissez le paquet adapté au système et au processeur. Si une liste signée d’empreintes est disponible, vérifiez-la avec la clé de publication de confiance puis contrôlez le fichier choisi. Après extraction, lancez le déploiement depuis le dossier du paquet. Sous Windows, utilisez <code>.\deploy.ps1</code>.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+bash ./deploy.sh
+aph test --all && aph verify</pre></div>
+      <p>Vérifiez le chemin du programme avec <code>aph doctor</code> et les pages locales avec <code>aph docs --lang fr</code>. Consultez la <a href="BUILD-MATRIX.md">matrice de compilation</a> et la <a href="developer-guide.html#d7">licence</a>.</p>
+    </section>
+    <section class="playbook" id="cheat">
+      <h2>Aide-mémoire APH</h2>
+      <table><thead><tr><th>Tâche</th><th>Commande</th></tr></thead><tbody>
+        <tr><td>Vérifier l’installation</td><td><code>aph doctor</code> · <code>aph status</code> · <code>aph verify</code> · <code>aph test --all</code></td></tr>
+        <tr><td>Surveiller les outils</td><td><code>aph session --watch 5</code> · <code>aph session --list</code></td></tr>
+        <tr><td>Ouvrir les guides</td><td><code>aph docs --lang fr --open</code></td></tr>
+        <tr><td>Lancer en lecture seule</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td></tr>
+        <tr><td>Surveiller les fichiers</td><td><code>aph watch --guard ./data --mode alert</code></td></tr>
+        <tr><td>Libérer un verrou</td><td><code>aph watch --unlock ID</code></td></tr>
+        <tr><td>Vérifier les résultats</td><td><code>aph gate-stop --assert-conservation in::out --max-turns 30</code></td></tr>
+        <tr><td>Examiner les règles et skills</td><td><code>aph rules-audit --include-global</code> · <code>aph skill-scan --include-global</code></td></tr>
+        <tr><td>Inspecter et simuler</td><td><code>aph session leaks</code> · <code>aph session clean --mode slim</code></td></tr>
+      </tbody></table>
+    </section>
+  </main>
+</div>
+</body>
+</html>

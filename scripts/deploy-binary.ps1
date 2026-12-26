@@ -33,14 +33,11 @@ $targetBin = Join-Path $binDir 'aph.exe'
 Copy-Item -Path $srcBin -Destination $targetBin -Force
 
 # Sync runtime assets without touching audit.jsonl, state.toml, session-sources.toml, or ~/.claude/hooks/
-foreach ($dirName in @('policies', 'rules', 'hooks', 'adapters')) {
+foreach ($dirName in @('policies', 'rules', 'hooks', 'adapters', 'docs', 'assets')) {
   $src = Join-Path $bundleRoot $dirName
-  $dst = Join-Path $InstallDir $dirName
   if (Test-Path $src) {
-    if (Test-Path $dst) {
-      Remove-Item -Path $dst -Recurse -Force
-    }
-    Copy-Item -Path $src -Destination $dst -Recurse -Force
+    # Merge shipped files, preserving user-added files in existing directories.
+    Copy-Item -LiteralPath $src -Destination $InstallDir -Recurse -Force
   }
 }
 

@@ -55,10 +55,17 @@ cp "$BUILT_BIN" "$BIN_DIR/aph"
 chmod 755 "$BIN_DIR/aph"
 
 # Sync runtime assets without touching audit.jsonl, state.toml, or ~/.claude/hooks/
-for dir_name in policies rules hooks adapters; do
+for dir_name in policies rules hooks adapters docs; do
   if [ -d "$ROOT_DIR/$dir_name" ]; then
-    rm -rf "$INSTALL_DIR/$dir_name"
-    cp -R "$ROOT_DIR/$dir_name" "$INSTALL_DIR/$dir_name"
+    mkdir -p "$INSTALL_DIR/$dir_name"
+    cp -R "$ROOT_DIR/$dir_name/." "$INSTALL_DIR/$dir_name/"
+  fi
+done
+mkdir -p "$INSTALL_DIR/assets"
+cp "$ROOT_DIR/assets/aph-logo.svg" "$ROOT_DIR/assets/aph-architecture.svg" "$INSTALL_DIR/assets/"
+for file_name in LICENSE COMMERCIAL-LICENSE.md robots.txt TDM-RESERVATION.json; do
+  if [ -f "$ROOT_DIR/$file_name" ]; then
+    cp "$ROOT_DIR/$file_name" "$INSTALL_DIR/$file_name"
   fi
 done
 

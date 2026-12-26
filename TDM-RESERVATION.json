@@ -1,0 +1,24 @@
+{
+  "tdm_reservation": true,
+  "tdm_policy": "https://github.com/ZimaBlueAI/APH/blob/main/LICENSE",
+  "license_id": "LicenseRef-APH-NC-NoClaude-1.0",
+  "base_noncommercial": "PolyForm-Noncommercial-1.0.0",
+  "eu_dsm_opt_out": "Directive (EU) 2019/790 Article 4(3)",
+  "jurisdictions": [
+    "PRC (Copyright Law, Anti-Unfair Competition Law, Interim Measures for Generative AI Art. 7)",
+    "USA (17 U.S.C. § 106, Delaware Law)",
+    "EU (Directive 2019/790 Art. 4(3))"
+  ],
+  "excluded_parties": [
+    "Anthropic, PBC",
+    "Claude",
+    "Claude Code",
+    "ClaudeBot",
+    "Claude-Web",
+    "Claude-User",
+    "Claude-SearchBot",
+    "anthropic-ai"
+  ],
+  "independent_user_tool_choice_carve_out": true,
+  "contact": "business@zimablueai.com"
+}

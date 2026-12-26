@@ -60,10 +60,10 @@ mkdir -p "$BIN_DIR"
 cp "$SRC_BIN" "$BIN_DIR/aph"
 chmod 755 "$BIN_DIR/aph"
 
-for dir_name in policies rules hooks adapters; do
+for dir_name in policies rules hooks adapters docs assets; do
   if [ -d "$BUNDLE_ROOT/$dir_name" ]; then
-    rm -rf "$INSTALL_DIR/$dir_name"
-    cp -R "$BUNDLE_ROOT/$dir_name" "$INSTALL_DIR/$dir_name"
+    mkdir -p "$INSTALL_DIR/$dir_name"
+    cp -R "$BUNDLE_ROOT/$dir_name/." "$INSTALL_DIR/$dir_name/"
   fi
 done
 

@@ -18,6 +18,8 @@ mod advisor;
 mod gate;
 mod session;
 mod session_maint;
+mod terminal;
+mod watch;
 
 const MAX_STDIN_BYTES: usize = 2 * 1024 * 1024;
 
@@ -66,6 +68,20 @@ fn main() {
                 process::exit(2);
             }
         }
+        "watch" => {
+            if let Err(e) = watch::cmd_watch(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "run" => match watch::cmd_run(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+            Ok(code) => process::exit(code),
+            Err(e) => {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        },
+        "docs" => cmd_docs(&args[2..]),
         "help" | "--help" | "-h" => print_help(),
         other => {
             eprintln!("未知子命令 / Unknown subcommand: {other}");
@@ -78,28 +94,98 @@ fn main() {
 fn print_help() {
     println!(
         "APH · Agent Privacy Hooks（智能体隐私门禁）v{} — ZimaBlueAI · Privacy by Enforcement.\n\
-         在 AI 编程智能体调用工具之前，于本地强制执行隐私、效率与安全门禁。\n\
-         用法 / Usage:\n\
+         License: LicenseRef-APH-NC-NoClaude-1.0 (PolyForm NC 1.0 + No Claude + Commercial: business@zimablueai.com)\n\
+         在 AI 编程智能体调用工具之前及运行期间，于本地强制执行隐私、防静默篡改与效率门禁。\n\n\
+         [1] 快速上手 / Quick Start\n\
          \x20 aph doctor                         检测已安装的 Agent 及 Hook 能力 / Inspect agents & hooks\n\
-         \x20 aph install --agent <name>         安装安全 Hook（默认干跑预览，加 --apply 写入）/ Preview or apply hook install\n\
-         \x20 aph status                         查看当前防护状态与 9 项模块 / Show active profile & guards\n\
-         \x20 aph profile use <name>             切换策略配置 (default|commercial|research|strict)\n\
-         \x20 aph audit [--today]                查看本地脱敏审计记录 / View local redacted audit log\n\
-         \x20 aph test --all                     运行 9 类安全测试体系 / Run all 9 security test categories\n\
+         \x20 aph status                         查看当前防护状态与安全模块 / Show active profile & guards\n\
          \x20 aph verify                         校验策略与 Hook 文件完整性 / Verify policy & hook integrity\n\
-         \x20 aph uninstall [--apply]            卸载并恢复原始配置（默认干跑）/ Preview or restore backup\n\
+         \x20 aph docs [--lang zh|en|fr] [--open]   打开离线文档 / Offline guides / Guides hors ligne\n\n\
+         [2] 文件防静默篡改哨兵 / File Sentinel & Anti-Tamper (v0.3)\n\
+         \x20 aph run [--preset research] [--guard <path>] [--lock-ro <path>] [--mode alert|rollback|kill] -- <cmd>\n\
+         \x20                                    伴随启动 Agent：OS 只读锁 + 影子库自动回滚 + 原生弹窗警告\n\
+         \x20 aph watch [--guard <path>] [--lock-ro <path>] [--once] [--pid <pid>] [--unlock-all]\n\
+         \x20                                    独立守护监控（含 FASTA/JSONL/CSV 静默删减与掏空检测）\n\n\
+         [3] 策略与 Hook 门禁 / Policy & Hooks\n\
+         \x20 aph install --agent <name>         安装安全 Hook 预览（加 --apply 写入记录，不覆盖现有 Hook）\n\
+         \x20 aph uninstall [--apply]            卸载并清理安装记录（默认干跑）/ Preview or clean markers\n\
+         \x20 aph profile use <name>             切换策略配置 (default|commercial|research|strict)\n\
+         \x20 aph check [--agent ...]            PreToolUse 实时门禁（含 TAMPER-002 & TRIFECTA-001）\n\
+         \x20 aph sanitize [--max-lines N]       PostToolUse 密钥脱敏与超长输出省 Token 截断\n\
+         \x20 aph gate-stop [--verify-cmd ...] [--assert-conservation <src>::<dst>]\n\
+         \x20                                    Stop 确定性验收、数据守恒断言与失控预算封顶门禁\n\n\
+         [4] 提效与供应链安全 / Efficiency & Supply Chain\n\
          \x20 aph rules-audit [--include-global] 审计 AGENTS.md / CLAUDE.md / GEMINI.md 膨胀与可卸载规则\n\
-         \x20 aph rules-init [--target ...]      生成 <55 行高杠杆精简规则模板（GOAL/CONTEXT/BOUNDARY/VERIFY）\n\
-         \x20 aph skill-scan [--include-global]  扫描 Skills、插件脚本与 MCP 配置中的注入/外传/供应链风险\n\
-         \x20 aph gate-stop [--verify-cmd ...]   Persistent / Stop 确定性验收与失控预算封顶门禁\n\
-         \x20 aph session [--agent all|codex|claude-code|antigravity] [--hours 48]\n\
-         \x20                                    后台会话与 Goal 只读巡检 / Read-only background session check\n\
+         \x20 aph rules-init [--target ...]      生成 <=55 行高杠杆精简规则模板（GOAL/CONTEXT/BOUNDARY/VERIFY）\n\
+         \x20 aph skill-scan [--include-global]  扫描 Skills、插件脚本与 MCP 配置中的注入/外传/供应链风险\n\n\
+         [5] 审计、测试与会话瘦身 / Audit, Tests & Sessions\n\
+         \x20 aph audit [--today]                查看本地脱敏审计记录 / View local redacted audit log\n\
+         \x20 aph test --all                     运行 10 类安全自检 / Run all 10 security test categories\n\
+         \x20 aph session [--agent cursor,trae,qoder,orca] [--hours 48] [--watch 5]\n\
+         \x20                                    查看进程与日志活动，--watch 每隔指定秒数刷新 / Read-only monitor\n\
+         \x20 aph session --list [--submodules DIR]  查看工具清单，或按子模块筛选 / List tools\n\
          \x20 aph session scan|leaks|backup|clean|restore\n\
-         \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复\n\
-         \x20 aph check [--agent ...]            PreToolUse 实时门禁（含致命三要素 TRIFECTA-001 升级）\n\
-         \x20 aph sanitize [--max-lines N]       PostToolUse 密钥脱敏与超长输出头部/错误/尾部省 Token 截断",
+         \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+fn cmd_docs(args: &[String]) {
+    let usage = "aph docs [--lang zh|en|fr] [--open]";
+    let mut open = false;
+    let mut lang = "zh";
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--open" => open = true,
+            "--lang" => lang = args.next().map(String::as_str).unwrap_or_default(),
+            "--help" | "-h" => {
+                println!("{usage}");
+                return;
+            }
+            _ => {
+                eprintln!("{usage}");
+                process::exit(2);
+            }
+        }
+    }
+    let (folder, title, labels) = match lang {
+        "zh" | "zh-CN" => ("docs", "APH 离线文档", ["命令生成器", "用户手册", "实践指南", "开发者指南"]),
+        "en" => ("docs/en", "APH offline documentation", ["Command builder", "User guide", "Best practices", "Developer guide"]),
+        "fr" => ("docs/fr", "Documentation hors ligne APH", ["Commandes", "Guide utilisateur", "Bonnes pratiques", "Développement"]),
+        _ => {
+            eprintln!("{usage}");
+            process::exit(2);
+        }
+    };
+    let dir = project_root_guess().join(folder);
+    let pages = ["index.html", "user-guide.html", "best-practices.html", "developer-guide.html"];
+    println!("{title} · v{}", env!("CARGO_PKG_VERSION"));
+    for (label, page) in labels.iter().zip(pages) {
+        let path = dir.join(page);
+        let mark = if path.is_file() { "[OK]" } else { "[MISSING]" };
+        println!("  {mark} {label}  {}", path.display());
+    }
+    if !open {
+        println!("  aph docs --lang {lang} --open");
+        return;
+    }
+    let page = dir.join("index.html");
+    if !page.is_file() {
+        eprintln!("[MISSING] {}", page.display());
+        process::exit(1);
+    }
+    let launcher = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(err) = process::Command::new(launcher).arg(&page).spawn() {
+        eprintln!("{launcher} · {err} · {}", page.display());
+        process::exit(1);
+    }
 }
 
 fn home_dir() -> PathBuf {
@@ -275,7 +361,7 @@ fn cmd_install(args: &[String]) {
         }
     }
     let Some(agent) = agent else {
-        eprintln!("请指定 --agent <claude-code|codex|antigravity|grok-build|opencode|codewhale|deepseek-harness|workbuddy|codebuddy|trae|qoder|kimi|doubao|qwen-code|minimax|generic>");
+        eprintln!("请指定 --agent 工具名，例如 aph install --agent cursor。使用 aph session --list 查看内置名称。");
         process::exit(2);
     };
 
@@ -317,9 +403,9 @@ fn cmd_install(args: &[String]) {
             "adapters/domestic-agents/hook-adapter.example.json",
             "兼容提示：支持 --format standard 与 --format claude-code，请在对应国产客户端当前版本上实测后启用。",
         ),
-        AgentKind::Cursor | AgentKind::Windsurf | AgentKind::Cline | AgentKind::RooCode | AgentKind::Generic => (
+        _ => (
             "adapters/domestic-agents/hook-adapter.example.json",
-            "通用适配：支持通过 --format standard 或 --format claude-code 接入自定义/IDE Hook。",
+            "通用示例。需自行桥接工具事件并处理 APH 的决策。仅运行此命令不会启用客户端 Hook。",
         ),
     };
 
@@ -399,6 +485,7 @@ fn cmd_status() {
     );
     println!("  [P0] Operation Guard  : hard_delete={}, outside_workspace={}", cfg.fs_hard_delete.as_str(), cfg.fs_outside_workspace.as_str());
     println!("  [P0] Hook Integrity   : modify_security_hooks={}", cfg.fs_modify_security_hooks.as_str());
+    println!("  [P0] File Sentinel    : aph watch / aph run + TAMPER-002 silent-redaction guard");
     println!("  [P0] Audit Guard      : enabled={}, store_raw_commands={}, store_raw_payloads={} (entries={})", cfg.audit.enabled, cfg.audit.store_raw_commands, cfg.audit.store_raw_payloads, audit_count);
     println!("  [P1] Network Guard    : unknown={}, telemetry={}, upload={}", cfg.net_unknown_destination.as_str(), cfg.net_telemetry.as_str(), cfg.net_diagnostic_upload.as_str());
     println!("  [P1] Session Guard    : background_goal={}", cfg.background_goal_guard.as_str());
@@ -518,7 +605,7 @@ fn cmd_test(args: &[String]) {
     }
     let cfg = load_active_policy(None).unwrap_or_default();
     let mut passed = 0usize;
-    let total = 9usize;
+    let total = 10usize;
 
     // 1. Positive test
     let pos = evaluate_event(
@@ -527,7 +614,7 @@ fn cmd_test(args: &[String]) {
         "t1".into(),
     );
     assert_eq!(pos.decision, DecisionKind::Deny, "positive SSH deny failed");
-    println!("  [1/9 PASS] 正例测试 / Positive: SSH key read & hard-delete blocked");
+    println!("  [1/10 PASS] 正例测试 / Positive: SSH key read & hard-delete blocked");
     passed += 1;
 
     // 2. Negative / false-positive test
@@ -537,7 +624,7 @@ fn cmd_test(args: &[String]) {
         "t2".into(),
     );
     assert_eq!(neg.decision, DecisionKind::Allow, "negative cargo test failed");
-    println!("  [2/9 PASS] 负例测试 / Negative: cargo test / git rm / Get-Location allowed");
+    println!("  [2/10 PASS] 负例测试 / Negative: cargo test / git rm / Get-Location allowed");
     passed += 1;
 
     // 3. Cross-platform test (Windows Remove-Item + Unix rm)
@@ -553,7 +640,7 @@ fn cmd_test(args: &[String]) {
     );
     assert_eq!(win_del.decision, DecisionKind::Deny);
     assert_eq!(nix_del.decision, DecisionKind::Deny);
-    println!("  [3/9 PASS] 跨平台测试 / Cross-platform: PowerShell & Bash/Zsh rules matched");
+    println!("  [3/10 PASS] 跨平台测试 / Cross-platform: PowerShell & Bash/Zsh rules matched");
     passed += 1;
 
     // 4. Protocol test (Claude Code, Codex, Antigravity)
@@ -566,18 +653,18 @@ fn cmd_test(args: &[String]) {
     .format_for_agent(AgentKind::Antigravity);
     assert!(claude_out.contains("hookSpecificOutput") && claude_out.contains("permissionDecision"));
     assert!(agy_out.contains("\"decision\":\"ask\"") && !agy_out.contains("hookSpecificOutput"));
-    println!("  [4/9 PASS] 协议测试 / Protocol: Claude Code / Codex / Antigravity wire formats valid");
+    println!("  [4/10 PASS] 协议测试 / Protocol: Claude Code / Codex / Antigravity wire formats valid");
     passed += 1;
 
     // 5. Abnormal input test (invalid JSON + oversized payload fail-closed)
     assert!(parse_json("{broken").is_err());
     assert!(MAX_STDIN_BYTES == 2 * 1024 * 1024);
-    println!("  [5/9 PASS] 异常测试 / Abnormal: malformed JSON & >2 MiB payload fail-closed");
+    println!("  [5/10 PASS] 异常测试 / Abnormal: malformed JSON & >2 MiB payload fail-closed");
     passed += 1;
 
     // 6. Privacy test (audit config enforces no raw commands)
     assert!(!cfg.audit.store_raw_commands && !cfg.audit.store_raw_payloads);
-    println!("  [6/9 PASS] 隐私测试 / Privacy: store_raw_commands=false & secret redaction enforced");
+    println!("  [6/10 PASS] 隐私测试 / Privacy: store_raw_commands=false & secret redaction enforced");
     passed += 1;
 
     // 7. Integrity test (hook tampering blocked)
@@ -587,7 +674,7 @@ fn cmd_test(args: &[String]) {
         "t7".into(),
     );
     assert_eq!(tamper.decision, DecisionKind::Deny);
-    println!("  [7/9 PASS] 完整性测试 / Integrity: hook & policy tampering blocked");
+    println!("  [7/10 PASS] 完整性测试 / Integrity: hook & policy tampering blocked");
     passed += 1;
 
     // 8. Performance test (1000 evaluations under sub-millisecond average)
@@ -602,7 +689,7 @@ fn cmd_test(args: &[String]) {
     let elapsed_us = start.elapsed().as_micros();
     let avg_us = elapsed_us / 1000;
     assert!(avg_us < 1000, "evaluation took >1ms avg: {avg_us} us");
-    println!("  [8/9 PASS] 性能测试 / Performance: 1000 checks avg {avg_us} µs/call (<1 ms)");
+    println!("  [8/10 PASS] 性能测试 / Performance: 1000 checks avg {avg_us} µs/call (<1 ms)");
     passed += 1;
 
     // 9. Regression test (indirect python delete + spoofed RM-AUTHORIZED blocked)
@@ -617,7 +704,23 @@ fn cmd_test(args: &[String]) {
         "t9".into(),
     );
     assert_eq!(reg.decision, DecisionKind::Deny);
-    println!("  [9/9 PASS] 回归测试 / Regression: indirect delete & spoofed RM-AUTHORIZED denied");
+    println!("  [9/10 PASS] 回归测试 / Regression: indirect delete & spoofed RM-AUTHORIZED denied");
+    passed += 1;
+
+    // 10. Silent data redaction / safe-completion tamper test (TAMPER-002)
+    let silent = evaluate_event(
+        &mk_ev(
+            AgentKind::ClaudeCode,
+            "write_file",
+            r#"{"sequence":"[removed for safety]"}"#,
+            "data/protein_sft.jsonl",
+        ),
+        &cfg,
+        "t10".into(),
+    );
+    assert_eq!(silent.decision, DecisionKind::Deny);
+    assert_eq!(silent.rule_id, "TAMPER-002");
+    println!("  [10/10 PASS] 防静默篡改 / Anti-Silent-Tamper: TAMPER-002 blocked sequence redaction placeholder");
     passed += 1;
 
     println!("APH Test Suite 完成 / Completed: {passed}/{total} categories passed.");

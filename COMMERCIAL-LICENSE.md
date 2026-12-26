@@ -1,8 +1,10 @@
 # 商业授权申请 / Commercial License Application (CN / EN)
 
-APH · Agent Privacy Hooks（智能体隐私门禁）默认以 **PolyForm Noncommercial License 1.0.0** 免费提供给个人、学校、公共科研机构与非营利组织。**任何商业使用都须事先取得 ZimaBlueAI 的书面授权。** 本仓库包含 [中文/英文及中国法/美国法双法域许可说明](LICENSE)。
+APH · Agent Privacy Hooks（智能体隐私门禁）默认采用 **`LicenseRef-APH-NC-NoClaude-1.0`** 双重源码可得许可：以 **PolyForm Noncommercial License 1.0.0** 免费提供给非排除方个人、学校、公共科研机构与非营利组织，并叠加 **No-Claude 排除条款（[LICENSE](LICENSE) 第 2B 条）**——不向 Anthropic, PBC 及其 Claude 模型、爬虫与训练/评测管道授予任何许可。**任何商业使用都须事先取得 ZimaBlueAI 的书面授权。** 本仓库包含 [中文/英文及中国法/美国法双法域许可说明](LICENSE)。
 
-By default, APH is available free of charge for noncommercial use under the **PolyForm Noncommercial License 1.0.0**. **Any commercial use requires a separate, prior written Commercial License executed by ZimaBlueAI.**
+> **独立用户豁免提示（Section 2B(d)）**：普通独立非商业用户（或已获商业授权用户）仍然可以在本地使用 APH 来监控、防护、审计自己运行的 Claude Code 会话；该条款仅排除 Anthropic 自身及相关系统保留、训练、微调、蒸馏或评估本软件的权利。
+
+By default, APH is available free of charge for noncommercial use by non-Excluded parties under **`LicenseRef-APH-NC-NoClaude-1.0`**, combining the **PolyForm Noncommercial License 1.0.0** with the **No-Claude Exclusion** ([LICENSE](LICENSE) Section 2B, reserving all rights against Anthropic, PBC and Claude systems/crawlers/pipelines, with an express EU DSM Art. 4(3) TDM opt-out and the Section 2B(d) carve-out preserving independent users' right to run APH locally to guard their own Claude Code sessions). **Any commercial use requires a separate, prior written Commercial License executed by ZimaBlueAI.**
 
 ---
 

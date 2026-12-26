@@ -30,7 +30,9 @@ if (-not $Target) {
 
 $pkgArch = if ($Target -like 'aarch64-*') { 'aarch64' } elseif ($Target -like 'x86_64-*') { 'x86_64' } else { $hostArch }
 $bundleName = "aph-v$version-windows-$pkgArch"
-$stageDir = Join-Path $OutDir $bundleName
+# Stage each build independently under the ignored Cargo target directory.
+$archiveDir = Join-Path $rootDir ("target\package\" + [guid]::NewGuid().ToString('N'))
+$stageDir = Join-Path $archiveDir $bundleName
 $zipPath = Join-Path $OutDir "$bundleName.zip"
 $shaPath = Join-Path $OutDir "$bundleName.zip.sha256"
 
@@ -52,19 +54,22 @@ try {
   }
 
   New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-  if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force }
   New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'bin') | Out-Null
 
   Copy-Item -Path $builtExe -Destination (Join-Path $stageDir 'bin\aph.exe') -Force
   Copy-Item -Path (Join-Path $PSScriptRoot 'deploy-binary.ps1') -Destination (Join-Path $stageDir 'deploy.ps1') -Force
 
-  foreach ($d in @('policies', 'rules', 'hooks', 'adapters')) {
+  foreach ($d in @('policies', 'rules', 'hooks', 'adapters', 'docs')) {
     $src = Join-Path $rootDir $d
     if (Test-Path $src) {
       Copy-Item -Path $src -Destination (Join-Path $stageDir $d) -Recurse -Force
     }
   }
-  foreach ($f in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md')) {
+  $publicAssets = New-Item -ItemType Directory -Path (Join-Path $stageDir 'assets')
+  foreach ($image in @('aph-logo.svg', 'aph-architecture.svg')) {
+    Copy-Item -LiteralPath (Join-Path $rootDir "assets\$image") -Destination $publicAssets.FullName
+  }
+  foreach ($f in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md', 'README.en.md', 'README.fr.md', 'CONTRIBUTING.md', 'robots.txt', 'TDM-RESERVATION.json')) {
     $src = Join-Path $rootDir $f
     if (Test-Path $src) {
       Copy-Item -Path $src -Destination (Join-Path $stageDir $f) -Force
@@ -77,9 +82,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "smoke test failed ($LASTEXITCODE)" }
   }
 
-  if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
+  foreach ($oldFile in @($zipPath, $shaPath)) {
+    if (Test-Path -LiteralPath $oldFile -PathType Leaf) {
+      Move-Item -LiteralPath $oldFile -Destination $archiveDir
+    }
+  }
   Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
-  Remove-Item -Path $stageDir -Recurse -Force
 
   $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
   Set-Content -Path $shaPath -Value "$hash  $bundleName.zip`n" -NoNewline -Encoding ASCII

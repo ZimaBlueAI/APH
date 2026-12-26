@@ -32,14 +32,21 @@ try {
   Copy-Item -Path $builtBin -Destination $targetBin -Force
 
   # Sync runtime assets without touching audit.jsonl, state.toml, or ~/.claude/hooks/
-  foreach ($dirName in @('policies', 'rules', 'hooks', 'adapters')) {
+  foreach ($dirName in @('policies', 'rules', 'hooks', 'adapters', 'docs')) {
     $src = Join-Path $rootDir $dirName
-    $dst = Join-Path $InstallDir $dirName
     if (Test-Path $src) {
-      if (Test-Path $dst) {
-        Remove-Item -Path $dst -Recurse -Force
-      }
-      Copy-Item -Path $src -Destination $dst -Recurse -Force
+      # Merge shipped files, preserving user-added files in existing directories.
+      Copy-Item -LiteralPath $src -Destination $InstallDir -Recurse -Force
+    }
+  }
+  $publicAssets = New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'assets')
+  foreach ($image in @('aph-logo.svg', 'aph-architecture.svg')) {
+    Copy-Item -LiteralPath (Join-Path $rootDir "assets\$image") -Destination $publicAssets.FullName -Force
+  }
+  foreach ($fileName in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'robots.txt', 'TDM-RESERVATION.json')) {
+    $src = Join-Path $rootDir $fileName
+    if (Test-Path $src) {
+      Copy-Item -Path $src -Destination (Join-Path $InstallDir $fileName) -Force
     }
   }
 

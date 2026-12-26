@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH user guide · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">APH Docs</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html">Command builder</a>
+      <a href="user-guide.html" class="active" aria-current="page">User guide</a>
+      <a href="best-practices.html">Best practices</a>
+      <a href="developer-guide.html">Developer guide</a>
+    </nav>
+    <nav class="languages" aria-label="Language">
+      <a lang="zh-CN" hreflang="zh-CN" href="../user-guide.html">中文</a>
+      <a lang="en" hreflang="en" href="user-guide.html" aria-current="true">English</a>
+      <a lang="fr" hreflang="fr" href="../fr/user-guide.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" type="search" aria-label="Search this guide" placeholder="Search this guide">
+    <div id="results" role="status"></div>
+    <div class="toc-title">On this page</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#monitor">Monitor activity</a></li>
+      <li><a href="#ch1">1. Installation</a></li>
+      <li><a href="#ch2">2. Client hooks</a></li>
+      <li><a href="#ch3">3. File watcher</a></li>
+      <li><a href="#ch4">4. Stop checks</a></li>
+      <li><a href="#ch5">5. Policy profiles</a></li>
+      <li><a href="#ch6">6. Logs and backups</a></li>
+      <li><a href="#ch7">7. Rules and skills</a></li>
+      <li><a href="#ch8">8. Troubleshooting</a></li>
+    </ul>
+  </aside>
+  <main>
+    <div class="doc-hero">
+      <h1>APH user guide</h1>
+      <p>New to APH? <a href="#ch1">Install it</a>, then check local activity. To monitor specific files, see the <a href="#ch3">file watcher</a>.</p>
+    </div>
+    <section class="chapter" id="monitor">
+      <h2>Check local coding assistants</h2>
+      <p>Run this read-only command from any terminal. It checks the past 48 hours and requires no hooks.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --agent cursor,trae,qodor,orca,codewhale,deepseek-harness,opencode</pre></div>
+      <p><code>qodor</code> maps to <code>qoder</code>. TRAE accepts <code>trae-cn</code> and <code>trae-solo</code>. The aliases <code>codew</code>, <code>cw</code> and <code>deepseek-tui</code> all refer to CodeWhale. Use <code>dsh</code> for DeepSeek Harness. Multiple aliases produce one entry.</p>
+      <h3>Continuous monitoring</h3>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --watch 5</pre></div>
+      <p>APH waits five seconds after each check. Ctrl+C stops the monitor and leaves your clients running. With no filter, the terminal hides tools without a process, log directory or recent activity. Use <code>aph session --list</code> to see all supported names.</p>
+      <table><thead><tr><th>Result</th><th>What to check</th></tr></thead><tbody>
+        <tr><td>Process found</td><td>A matching process may represent a window or a helper. Check task progress in the client.</td></tr>
+        <tr><td>Recent writes</td><td>Logs changed during the time window. The client may have exited or performed maintenance.</td></tr>
+        <tr><td>No updates</td><td>A directory exists but no matching files changed. Try <code>--hours 168</code> for a week.</td></tr>
+        <tr><td>No records</td><td>No process or usable directory was found. Check whether <code>--list</code> shows process-only support.</td></tr>
+        <tr><td>Partial or ?</td><td>A question mark means the process list was unavailable. Narrow the scope if traversal, sampling or access limits affected results.</td></tr>
+      </tbody></table>
+      <p>Each tool shows up to 30 recent files and their combined size. Only Codex gets an extra check of up to five JSONL tails for Goal and quota events. Short-lived commands, generic Node or Python processes and remote tasks may go undetected.</p>
+      <h3>Select tools by submodule</h3>
+      <p>Run these commands from the parent of <code>submodules</code> or replace the example path. Review the list before starting the monitor.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --list --submodules "./submodules"</pre></div>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --submodules "./submodules" --watch 5</pre></div>
+      <p>Only immediate subdirectory names select known tools. Hidden folders and unknown repositories are skipped. CodeWhale and DeepSeek-TUI share one entry. APH does not scan repository contents. Restart the monitor after adding or removing submodules.</p>
+      <h3>Add a missing log directory</h3>
+      <p>Find the log path in your client. For a one-time check, substitute that path here.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session scan --extra-dir "team-runner=D:/WorkLogs/runner" --agent team-runner --no-secrets</pre></div>
+      <p>For repeated checks, add this section to <code>&#126;/.aph/session-sources.toml</code>, restart monitoring and run <code>aph session --agent team-runner</code>.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>[source.team-runner]
+path = "D:/WorkLogs/runner"
+extensions = "jsonl,log,trace"</pre></div>
+      <div class="callout warn">Custom sources also participate in backup and cleanup. Use a dedicated log directory. Avoid home, source and credential directories. Additional built-in observation paths stay outside cleanup.</div>
+      <h3>Scripts and CI</h3>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --agent orca,opencode --watch 5 --count 3 --format json</pre></div>
+      <p>This prints one JSON object per line and stops after three checks. See the <a href="developer-guide.html#monitor">field reference</a>. Use <code>--no-color</code> or <code>NO_COLOR</code> to disable terminal effects. Monitoring leaves files and client processes untouched.</p>
+    </section>
+    <section class="chapter" id="ch1">
+      <h2>1. Install and check APH</h2>
+      <p>Source builds require Rust and Cargo. Start in the repository root. The installer copies the binary, policies, hooks, rules, adapters and offline guides into <code>&#126;/.aph/</code> and updates your PATH. Existing session settings, audit logs and Claude hooks are preserved. Open a new terminal after installation.</p>
+      <div class="tabs" data-tab-group="install"><button class="tab-btn active" data-tab="win-inst">Windows · PowerShell</button><button class="tab-btn" data-tab="mac-inst">macOS / Linux</button><button class="tab-btn" data-tab="bin-inst">Prebuilt package</button></div>
+      <div class="tab-panel active" data-tab-group="install" data-tab="win-inst"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+# Open a new terminal
+aph doctor
+aph status
+aph verify
+aph test --all
+aph docs --lang en --open</pre></div></div>
+      <div class="tab-panel" data-tab-group="install" data-tab="mac-inst"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>bash ./scripts/install.sh
+
+aph doctor
+aph status
+aph verify
+aph test --all
+aph docs --lang en --open</pre></div></div>
+      <div class="tab-panel" data-tab-group="install" data-tab="bin-inst"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --help</pre></div></div>
+      <p>For a prebuilt installation, extract the matching package and run <code>.\deploy.ps1</code> on Windows or <code>bash ./deploy.sh</code> on macOS or Linux. Check that <code>aph session --help</code> lists <code>--watch</code>. Reopen this guide with <code>aph docs --lang en --open</code>.</p>
+    </section>
+    <section class="chapter" id="ch2">
+      <h2>2. Connect a client hook</h2>
+      <p><code>aph install --agent NAME</code> previews the adapter location. Back up your existing settings and merge only the hooks your client supports.</p>
+      <div class="tabs" data-tab-group="agents"><button class="tab-btn active" data-tab="ag-claude">Claude Code</button><button class="tab-btn" data-tab="ag-agy">Antigravity</button><button class="tab-btn" data-tab="ag-std">Other clients</button></div>
+      <div class="tab-panel active" data-tab-group="agents" data-tab="ag-claude"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "aph check --agent claude-code" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "aph sanitize --max-lines 80" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "aph gate-stop --from-stdin --max-turns 40" }] }
+    ]
+  }
+}</pre></div></div>
+      <div class="tab-panel" data-tab-group="agents" data-tab="ag-agy"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>{
+  "hooks": {
+    "preToolUse": [
+      { "command": "aph check --agent antigravity --format antigravity" }
+    ],
+    "stop": [
+      { "command": "aph gate-stop --from-stdin --format antigravity --max-turns 40" }
+    ]
+  }
+}</pre></div></div>
+      <div class="tab-panel" data-tab-group="agents" data-tab="ag-std"><div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph install --agent cursor
+aph install --agent orca
+aph install --agent opencode</pre></div></div>
+      <p>The client must pass JSON to <code>aph check</code> and enforce the returned decision. Test allow, ask and deny on your installed version. See a <a href="developer-guide.html#tour">minimal event</a>. Neither the preview nor monitoring activates blocking.</p>
+    </section>
+    <section class="chapter" id="ch3">
+      <h2>3. Protect files during a task</h2>
+      <p><code>aph watch</code> checks an existing set of files periodically. <code>aph run</code> starts a client under the same supervision. Try <code>aph watch --guard ./data --mode alert</code> on a test folder first.</p>
+      <table><thead><tr><th>Option</th><th>Effect</th></tr></thead><tbody>
+        <tr><td><code>--guard PATH</code></td><td>Repeat for each baseline. Supports FASTA, JSONL, CSV, TSV and text. Defaults to the current directory.</td></tr>
+        <tr><td><code>--preset research</code></td><td>Selects existing data, datasets, sft or notes folders, with rollback and zero record loss tolerance.</td></tr>
+        <tr><td><code>--lock-ro PATH</code></td><td>Request read-only protection. Windows supports <code>--strict-acl</code>, macOS uses immutable flags and Linux removes write permissions.</td></tr>
+        <tr><td><code>--mode</code></td><td><code>alert</code> reports changes. <code>rollback</code> restores available snapshots. <code>kill</code> can also terminate the child process tree in <code>aph run</code>.</td></tr>
+        <tr><td><code>--max-drop-pct N</code></td><td>Allowed percentage of missing records. The default is zero.</td></tr>
+        <tr><td><code>--no-popup</code> / <code>--no-color</code></td><td>Disable desktop notifications or terminal effects.</td></tr>
+        <tr><td><code>--unlock ID</code> / <code>--unlock-all</code></td><td>Release saved locks after a crash. Check which sessions still run before releasing all locks.</td></tr>
+      </tbody></table>
+      <p>The progress bar shows baseline creation and snapshot space. Check skipped files before relying on rollback. Copies are under <code>&#126;/.aph/shadow/</code> and changed samples under <code>&#126;/.aph/quarantine/</code>. Interactive clients keep their own terminal while running.</p>
+    </section>
+    <section class="chapter" id="ch4">
+      <h2>4. Verify outputs and cap retries</h2>
+      <p>Configure this command in the client’s Stop hook. The shell example compares a source and output separated by <code>::</code> and runs the verification command.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph gate-stop \
+  --from-stdin \
+  --verify-cmd "cargo test" \
+  --assert-conservation "data/raw_sft.jsonl::data/clean_sft.jsonl" \
+  --max-drop-pct 0 \
+  --max-turns 40 \
+  --max-hours 4</pre></div>
+      <p>Missing outputs, excess record loss or more empty records can return <code>{"decision":"block"}</code>. Turn and time caps limit further retries.</p>
+    </section>
+    <section class="chapter" id="ch5">
+      <h2>5. Select a policy profile</h2>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph profile use research    # default | commercial | research | strict</pre></div>
+      <p>Choose <code>default</code>, <code>commercial</code>, <code>research</code> or <code>strict</code> and confirm the active name with <code>aph status</code>. The rules cover seven groups of potentially sensitive material.</p>
+      <ul>
+        <li>Clinical and biological records such as FASTQ and VCF files</li>
+        <li>Restricted or export-controlled material marked ITAR or ECCN</li>
+        <li>Manufacturing and electronic design files such as GDS, PDK and STEP</li>
+        <li>GIS layers and precise coordinates</li>
+        <li>Physics simulations and chip layouts</li>
+        <li>Chemistry and materials specifications</li>
+        <li>Unpublished mathematical proofs and proprietary algorithms</li>
+      </ul>
+      <p><code>TAMPER-002</code> checks relevant writes for removal markers such as <code>[redacted]</code>. Confirm that your adapter actually forwards writes and edits.</p>
+    </section>
+    <section class="chapter" id="ch6">
+      <h2>6. Inspect, archive and trim logs</h2>
+      <p>Use <code>--no-secrets</code> for sizes and paths only. File paths may identify private projects.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session scan --agent cursor,trae,opencode --no-secrets --top 5</pre></div>
+      <p>The default leak check samples the head and tail of files over 8 MiB and uses a 15-second budget. Narrow the filter or add <code>--deep-scan</code> to read full files. Directory traversal limits still apply.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session leaks --agent codewhale,deepseek-harness --min-severity high</pre></div>
+      <h3>Preview maintenance</h3>
+      <p>Run these previews separately. Restore requires an existing backup directory with a <code>manifest.json</code> file.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session backup --to ./aph-backup --redact-backup
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4
+aph session restore --from ./aph-backup</pre></div>
+      <div class="callout warn">Adding <code>--apply</code> executes the selected operation. Trimming modifies original logs. A redacted backup can only restore redacted content. Check retention and recovery before proceeding.</div>
+    </section>
+    <section class="chapter" id="ch7">
+      <h2>7. Review rules and shorten output</h2>
+      <p>Review local and global rules, preview a concise rules template, scan skills and MCP settings, then use <code>sanitize</code> in a PostToolUse hook to redact and shorten output. The last command reads standard input.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph rules-audit --include-global
+aph rules-init --target agents
+aph skill-scan --include-global
+aph sanitize --max-lines 80</pre></div>
+    </section>
+    <section class="chapter" id="ch8">
+      <h2>8. Troubleshooting, audit and license</h2>
+      <ul>
+        <li>If deletion is blocked, move the file to an archive with <code>mv</code> or <code>Move-Item</code>. Text claiming authorization does not grant permission.</li>
+        <li>After a crash, check saved receipts under <code>&#126;/.aph/locks/</code> and use <code>aph watch --unlock ID</code> for the affected session.</li>
+        <li><code>aph audit --today</code> shows recent decisions. The defaults disable raw command and payload storage. Review output before sharing it.</li>
+      </ul>
+      <p>See <a href="developer-guide.html#d7">license and contributions</a> for the project license, the independent-user exception in section 2B(d), and commercial contact details.</p>
+    </section>
+  </main>
+</div>
+</body>
+</html>

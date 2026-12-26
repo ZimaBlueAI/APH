@@ -18,7 +18,7 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: #E5E2D9;
+    background: #DFEAE7;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
     color: var(--ink);
     padding: 28px 16px 56px;
@@ -43,7 +43,7 @@
     flex-wrap: wrap;
   }
   .brand-left { display: flex; align-items: center; gap: 14px; }
-  .brand-left svg { width: 84px; height: 42px; flex-shrink: 0; }
+  .brand-left img { width: 42px; height: 42px; flex-shrink: 0; }
   .title { font-family: Georgia, "Songti SC", serif; font-size: 22px; font-weight: 700; margin: 0; }
   .sub { font-family: Consolas, monospace; font-size: 11px; color: var(--bronze); letter-spacing: 1.4px; margin: 3px 0 0; font-weight: 700; }
   .badge { font-family: Consolas, monospace; font-size: 11px; background: var(--ink); color: #FAF8F3; padding: 5px 10px; }
@@ -110,15 +110,7 @@
   <main class="console-shell">
     <header class="head">
       <div class="brand-left">
-        <svg viewBox="0 0 240 120" aria-hidden="true">
-          <line x1="50" y1="45" x2="80" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
-          <line x1="40" y1="62" x2="80" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
-          <line x1="160" y1="45" x2="190" y2="45" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
-          <line x1="160" y1="62" x2="200" y2="62" stroke="#3B668C" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M120 12 L160 25 L160 63 C160 85 141 101 120 110 C99 101 80 85 80 63 L80 25 Z" fill="#EFF3F6" stroke="#16212B" stroke-width="2.8" stroke-linejoin="round"/>
-          <path d="M112 36 H128 V50 H142 V66 H128 V80 H112 V66 H98 V50 H112 Z" fill="#FFFFFF" stroke="#3B668C" stroke-width="2.5" stroke-linejoin="round"/>
-          <circle cx="120" cy="58" r="3" fill="#8C5826"/>
-        </svg>
+        <img src="../assets/aph-logo.svg" alt="APH" width="42" height="42">
         <div>
           <h1 class="title">Agent Privacy Hooks</h1>
           <p class="sub">ZIMABLUEAI · APH V0.1 · INTERACTIVE CONSOLE PROTOTYPE</p>

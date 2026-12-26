@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Command builder · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">APH Docs</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html" class="active" aria-current="page">Command builder</a>
+      <a href="user-guide.html">User guide</a>
+      <a href="best-practices.html">Best practices</a>
+      <a href="developer-guide.html">Developer guide</a>
+    </nav>
+    <nav class="languages" aria-label="Language">
+      <a lang="zh-CN" hreflang="zh-CN" href="../index.html">中文</a>
+      <a lang="en" hreflang="en" href="index.html" aria-current="true">English</a>
+      <a lang="fr" hreflang="fr" href="../fr/index.html">Français</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <section class="hero">
+    <div>
+      <h1>Monitor local coding assistants</h1>
+      <p>See which processes are running and which logs changed recently. Use the guides below to protect files or check tool calls before they run.</p>
+      <div class="shortcuts">
+        <a href="user-guide.html#ch1">Install APH</a>
+        <a href="user-guide.html#monitor">Read the results</a>
+        <a href="developer-guide.html#tour">Build from source</a>
+      </div>
+    </div>
+    <img src="../../assets/aph-logo.svg" alt="" width="158" height="158">
+  </section>
+  <section class="section" id="builder">
+    <h2>Build a terminal command</h2>
+    <div class="builder">
+      <div class="builder-controls">
+        <div>
+          <label for="sel-os">Operating system</label>
+          <select id="sel-os">
+            <option value="win">Windows · PowerShell</option>
+            <option value="mac">macOS · zsh</option>
+            <option value="linux">Linux · bash</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-agent">Tool</label>
+          <select id="sel-agent">
+            <option value="all">All tools</option>
+            <option value="focus">Seven common tools</option>
+            <option value="cursor">Cursor</option>
+            <option value="trae">TRAE</option>
+            <option value="qoder">Qoder / Qodor</option>
+            <option value="orca">Orca</option>
+            <option value="codewhale">CodeWhale</option>
+            <option value="deepseek-harness">DeepSeek Harness</option>
+            <option value="opencode">OpenCode</option>
+            <option value="codex">Codex</option>
+            <option value="claude-code">Claude Code</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="grok-build">Grok Build</option>
+            <option value="gemini-cli">Gemini CLI</option>
+            <option value="pi">Pi</option>
+            <option value="hermes-agent">Hermes Agent</option>
+            <option value="openclaw">OpenClaw</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-scene">Task</label>
+          <select id="sel-scene">
+            <option value="snapshot">Check the last 48 hours</option>
+            <option value="monitor">Refresh every 5 seconds</option>
+            <option value="submodules">Monitor tools by submodule</option>
+            <option value="json">Collect three JSON snapshots</option>
+            <option value="scan">Measure log size</option>
+            <option value="session-clean">Check for leaks and preview trimming</option>
+            <option value="research-run">Launch a tool with file protection</option>
+            <option value="watch-only">Watch a directory independently</option>
+            <option value="gate-stop">Check output and turn limits</option>
+            <option value="token-save">Review rule file length</option>
+            <option value="skill-audit">Scan skills and MCP configuration</option>
+            <option value="install">Install APH from source</option>
+          </select>
+        </div>
+      </div>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy command</button>
+        <pre id="builder-out" aria-live="polite">aph session --agent all --hours 48</pre>
+      </div>
+      <div class="builder-note" id="builder-note"></div>
+      <noscript>Copy the default command or see the user guide. Changing options requires JavaScript.</noscript>
+    </div>
+  </section>
+  <section class="section">
+    <h2>Guides by task</h2>
+    <dl class="routes">
+      <dt><a href="user-guide.html#monitor">Set up monitoring</a></dt><dd>Check aliases, add a log folder and find out why no activity appears.</dd>
+      <dt><a href="user-guide.html#ch2">Connect client hooks</a></dt><dd>Review adapter templates and verify that the client allows, prompts or blocks as directed.</dd>
+      <dt><a href="best-practices.html">Protect files and manage logs</a></dt><dd>Choose alerts or rollback, preview an archive or <a href="best-practices.html#cheat">print the command sheet</a>.</dd>
+      <dt><a href="developer-guide.html#monitor">Add a tool</a></dt><dd>Follow the Rust code, look up JSON fields and test tool detection.</dd>
+    </dl>
+  </section>
+  <section class="section">
+    <h2>What APH can observe</h2>
+    <p>Monitoring shows signs of activity on this machine. To block a tool call, the client must send the event and enforce the decision. The file watcher checks files in its baseline at intervals and needs a snapshot to restore them. Use operating system isolation to restrict network or system access.</p>
+  </section>
+  <footer class="footer">APH · Agent Privacy Hooks v0.3.0　/　ZimaBlueAI　/　<a href="developer-guide.html#d7">License and contributions</a></footer>
+</main>
+<script src="../builder.js"></script>
+</body>
+</html>

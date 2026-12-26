@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>命令生成器 · APH</title>
+<link rel="icon" href="../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="guide.css">
+<script defer src="guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../assets/aph-logo.svg" alt="" width="36" height="36">APH 文档中心</a>
+    <nav class="navlinks" aria-label="文档">
+      <a href="index.html" class="active" aria-current="page">命令生成器</a>
+      <a href="user-guide.html">用户手册</a>
+      <a href="best-practices.html">实践指南</a>
+      <a href="developer-guide.html">开发文档</a>
+    </nav>
+    <nav class="languages" aria-label="语言">
+      <a lang="zh-CN" hreflang="zh-CN" href="index.html" aria-current="true">中文</a>
+      <a lang="en" hreflang="en" href="en/index.html">English</a>
+      <a lang="fr" hreflang="fr" href="fr/index.html">Français</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <section class="hero">
+    <div>
+      <h1>查看编程助手的本机活动</h1>
+      <p>用 APH 查看进程和最近写入的日志。需要保护文件或接入工具调用前的检查时，可以从下面的指南继续。</p>
+      <div class="shortcuts">
+        <a href="user-guide.html#ch1">安装 APH</a>
+        <a href="user-guide.html#monitor">读懂巡检结果</a>
+        <a href="developer-guide.html#tour">从源码开始</a>
+      </div>
+    </div>
+    <img src="../assets/aph-logo.svg" alt="" width="158" height="158">
+  </section>
+  <section class="section" id="builder">
+    <h2>生成终端命令</h2>
+    <div class="builder">
+      <div class="builder-controls">
+        <div>
+          <label for="sel-os">操作系统</label>
+          <select id="sel-os">
+            <option value="win">Windows · PowerShell</option>
+            <option value="mac">macOS · zsh</option>
+            <option value="linux">Linux · bash</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-agent">工具</label>
+          <select id="sel-agent">
+            <option value="all">全部工具</option>
+            <option value="focus">七款常用工具</option>
+            <option value="cursor">Cursor</option>
+            <option value="trae">TRAE</option>
+            <option value="qoder">Qoder / Qodor</option>
+            <option value="orca">Orca</option>
+            <option value="codewhale">CodeWhale</option>
+            <option value="deepseek-harness">DeepSeek Harness</option>
+            <option value="opencode">OpenCode</option>
+            <option value="codex">Codex</option>
+            <option value="claude-code">Claude Code</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="grok-build">Grok Build</option>
+            <option value="gemini-cli">Gemini CLI</option>
+            <option value="pi">Pi</option>
+            <option value="hermes-agent">Hermes Agent</option>
+            <option value="openclaw">OpenClaw</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-scene">要做什么</label>
+          <select id="sel-scene">
+            <option value="snapshot">查看近 48 小时的活动</option>
+            <option value="monitor">每 5 秒刷新一次</option>
+            <option value="submodules">按子模块持续巡检</option>
+            <option value="json">采集三轮 JSON 快照</option>
+            <option value="scan">查看日志占用</option>
+            <option value="session-clean">检查泄露并预览瘦身范围</option>
+            <option value="research-run">带文件保护启动工具</option>
+            <option value="watch-only">独立监控文件目录</option>
+            <option value="gate-stop">检查交付结果和轮次</option>
+            <option value="token-save">审计规则文件的长度</option>
+            <option value="skill-audit">扫描 Skills 与 MCP 配置</option>
+            <option value="install">从源码安装 APH</option>
+          </select>
+        </div>
+      </div>
+      <div class="code-wrap">
+        <button class="copy-btn">复制命令</button>
+        <pre id="builder-out" aria-live="polite">aph session --agent all --hours 48</pre>
+      </div>
+      <div class="builder-note" id="builder-note"></div>
+      <noscript>可直接复制默认命令，或查阅用户手册。切换选项需要启用 JavaScript。</noscript>
+    </div>
+  </section>
+  <section class="section">
+    <h2>按任务查阅</h2>
+    <dl class="routes">
+      <dt><a href="user-guide.html#monitor">配置本地巡检</a></dt><dd>识别工具别名，添加自己的日志目录，排查没有记录的情况。</dd>
+      <dt><a href="user-guide.html#ch2">连接客户端 Hook</a></dt><dd>检查适配器模板，确认客户端能正确执行允许、询问和拒绝决策。</dd>
+      <dt><a href="best-practices.html">文件保护与日常维护</a></dt><dd>选择仅告警或回滚，预览归档范围，也可<a href="best-practices.html#cheat">打印命令速查表</a>。</dd>
+      <dt><a href="developer-guide.html#monitor">扩展巡检能力</a></dt><dd>跟踪 Rust 调用链，查阅 JSON 字段，测试新增工具的识别逻辑。</dd>
+    </dl>
+  </section>
+  <section class="section">
+    <h2>了解保护范围</h2>
+    <p>巡检只显示本机的活动迹象。工具调用前的门禁依赖客户端主动发送事件并执行决策。文件哨兵按间隔检查已建立基线的文件，回滚能力取决于快照。需要限制网络或系统访问时，请另行配置操作系统隔离。</p>
+  </section>
+  <footer class="footer">APH · Agent Privacy Hooks v0.3.0　/　ZimaBlueAI　/　<a href="developer-guide.html#d7">许可与贡献</a></footer>
+</main>
+<script src="builder.js"></script>
+</body>
+</html>

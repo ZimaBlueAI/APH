@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/aph-logo.svg" width="200" alt="APH logo"></p>
+<p align="center"><img src="assets/aph-logo.svg" width="108" alt="APH logo"></p>
 
 <h1 align="center">APH · Agent Privacy Hooks</h1>
 
@@ -11,9 +11,19 @@
   <a href="https://github.com/ZimaBlueAI/APH/network/members"><img src="https://img.shields.io/github/forks/ZimaBlueAI/APH?style=flat-square&color=3B668C" alt="GitHub Forks"></a>
   <a href="https://github.com/ZimaBlueAI/APH/releases"><img src="https://img.shields.io/github/v/tag/ZimaBlueAI/APH?style=flat-square&label=release&color=16212B" alt="Release Tag"></a>
   <a href="https://github.com/ZimaBlueAI/APH/actions"><img src="https://img.shields.io/github/actions/workflow/status/ZimaBlueAI/APH/ci.yml?style=flat-square&label=CI" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm_NC_1.0_%2B_Commercial-8C5826?style=flat-square" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-APH_NC_%2B_NoClaude_1.0-8C5826?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/Rust-%23!%5Bforbid(unsafe__code)%5D-16212B?style=flat-square" alt="Pure Safe Rust">
 </p>
+
+<p align="center"><strong>中文</strong> · <a href="README.en.md" lang="en">English</a> · <a href="README.fr.md" lang="fr">Français</a></p>
+
+## 离线 HTML 文档中心（v0.3）
+
+安装后可运行 `aph docs --open`，也可用 `aph docs --lang en --open` 或 `aph docs --lang fr --open`。页面顶部可随时切换语言。
+- [文档门户与交互式命令生成器 (`docs/index.html`)](docs/index.html)
+- [完整用户使用手册 (`docs/user-guide.html`)](docs/user-guide.html)
+- [高频最佳实践剧本 (`docs/best-practices.html`)](docs/best-practices.html)
+- [开发者与架构指南 (`docs/developer-guide.html`)](docs/developer-guide.html)
 
 ## 一句话描述
 
@@ -43,7 +53,7 @@ APH 是运行在本机的 AI 编程智能体执行门禁：在 Claude Code、Cod
 | 审计日志 (`Audit Guard`) | 追加原始 `$cmd`（可能二次泄露密钥） | `store_raw_commands = false`，仅记时间戳、规则编号、工具名与裁决 |
 | 异常兜底 | 缺 `jq` 回退原始文本，部分异常易放行 | 明确 **Fail-closed**（`on_parse_error = "deny"`，>2 MiB 载荷拒绝） |
 
-## MVP v0.1 范围
+## 功能范围
 
 | 模块 | 优先级 | 功能 |
 |---|---|---|
@@ -54,7 +64,7 @@ APH 是运行在本机的 AI 编程智能体执行门禁：在 Claude Code、Cod
 | Hook Integrity | P0 | 防止 Agent 修改安全策略与 Hook 配置 |
 | Audit Guard | P0 | 本地脱敏审计，默认不存原始命令与载荷 |
 | Network Guard | P1 | 未授权联网与文件上传审批 |
-| Session Guard | P1 | 后台会话与 Goal 续跑只读巡检（`aph session`，三端） |
+| Session Guard | P1 | 后台会话与 Goal 续跑只读巡检（`aph session`，支持持续刷新） |
 | Content DLP | P2 | 工具输出中的密钥脱敏（`aph sanitize`） |
 
 ## 全局安装与随处使用（Windows / macOS / Linux）
@@ -114,15 +124,20 @@ aph profile use research            # 切换策略：default | commercial | rese
 aph audit --today                   # 本地脱敏审计
 aph test --all                      # 九类安全测试
 aph verify                          # 策略与 Hook 文件完整性校验
-aph session --agent all             # 三端后台会话巡检（Codex 额外统计 goal 触发与额度超限）
+aph session --agent all             # 多工具本地巡检（Codex 额外统计 goal 触发与额度超限）
 aph uninstall                       # 卸载预览（--apply 执行）
 
 # 由 Agent Hook 调用（支持 --format standard | claude-code | antigravity）
 aph check --agent claude-code|codex|antigravity|grok-build|opencode|codewhale|deepseek-harness|workbuddy|trae|qoder|generic
 aph sanitize [--max-lines 80]                    # PostToolUse 密钥脱敏 + 超长日志省 Token 截断
-aph gate-stop [--verify-cmd "cargo test"]         # Persistent / Stop 确定性验收与预算封顶门禁
+aph gate-stop [--verify-cmd "cargo test"] [--assert-conservation in.fasta::out.fasta]
 
-# 提效、省 Token 与供应链安全（v0.2 新增）
+# v0.3 新增：伴随式文件防静默篡改哨兵 & 离线 HTML 文档
+aph run --guard ./data --lock-ro ./notes --mode rollback -- claude
+aph watch --preset research --once
+aph docs --open
+
+# 提效、省 Token 与供应链安全
 aph rules-audit [--include-global]                # 审计 AGENTS.md/CLAUDE.md 膨胀与可卸载到 Hook 的禁令
 aph rules-init [--target agents|claude|gemini]    # 生成 <=55 行高杠杆规则模板（含 GOAL/CONTEXT/BOUNDARY/VERIFY）
 aph skill-scan [--include-global]                 # 扫描 Skills/插件/MCP 中的隐藏注入、外传脚本与未锁版本 npm/npx
@@ -136,6 +151,7 @@ aph skill-scan [--include-global]                 # 扫描 Skills/插件/MCP 中
 | Antigravity | `aph check --agent antigravity` | `aph session scan --agent antigravity` | 已按 `hooks.json` camelCase 契约实现 |
 | Grok Build (`grok`) | `aph check --agent grok-build --format standard` | `aph session scan --agent grok-build` | 见 [`adapters/grok-build`](adapters/grok-build/README.md)，注意手动开启内置沙箱 |
 | Codex | `aph check --agent codex --format standard` | `aph session --agent codex` | 需在当前 Codex 版本上实测 Hook 协议 |
+| Cursor / Orca | `aph check --agent cursor --format standard`（或 `orca`） | `aph session --agent cursor,orca` | 通用事件桥接，需客户端执行返回决策 |
 | OpenCode | `tool.execute.before` 插件（见 [`adapters/opencode`](adapters/opencode/README.md)） | `aph session scan --agent opencode` | 提供 TS 插件模板（`--format standard`），需在目标版本实测 |
 | CodeWhale | `aph check --agent codewhale --format standard` | `aph session scan --agent codewhale` | 提供接入模板（[`adapters/codewhale`](adapters/codewhale/README.md)），需在目标版本实测 |
 | 国产客户端（DeepSeek Harness / WorkBuddy / CodeBuddy / TRAE / Qoder / Kimi / 豆包 / Qwen Code / MiniMax） | `aph check --agent <name> --format standard\|claude-code` | `aph session scan --agent ...` | 提供双协议接入模板（[`adapters/domestic-agents`](adapters/domestic-agents/README.md)），需按各客户端当前版本实测确认 |
@@ -154,12 +170,30 @@ aph skill-scan [--include-global]                 # 扫描 Skills/插件/MCP 中
 - **生物与临床数据 (`LEAK-BIO` / `RESEARCH-001`)**：`raw_genomic_data`、`patient_records`、`.fastq`/`.vcf`/`.bam`/`.cram`、临床试验原始数据。
 - **数学与核心算法 (`LEAK-MATH` / `RESEARCH-MATH`)**：未公开证明、`cryptanalysis`、S 盒/格密码陷门、核心求解器、`trading_alpha` / 量化因子库。
 
+## 查看本机编程助手的活动
+
+```powershell
+aph session --agent cursor,trae,qodor,orca,codewhale,deepseek-harness,opencode
+aph session --watch 5
+```
+
+第一条命令只读检查七款常用工具。第二条命令轮询所有内置和自定义来源，每轮结束后等待 5 秒，按 Ctrl+C 停止。使用 `aph session --list` 区分仅匹配进程名的工具与配置了日志目录的工具。别名 `qodor` 归入 `qoder`，`codew` 和 `deepseek-tui` 归入 `codewhale`，`dsh` 归入 `deepseek-harness`。
+
+```powershell
+aph session --list --submodules "./submodules"
+aph session --submodules "./submodules" --watch 5 --count 3 --format json
+```
+
+`--submodules` 只用一级目录名筛选已有工具，包含 Gemini CLI、Pi、ForgeCode、JCode、OpenHarness、OpenHands、Hermes Agent、OpenClaw、TeamAI CLI 等。目录存在只说明有该子模块。巡检不读取子模块源码，也不自动注册 Hook。每行 JSON 是一次快照，含进程数、目录数、近期文件统计和部分结果标记。终端显示可用 `--no-color` 关闭动态效果。
+
+同名进程、日志更新都只是活动迹象。短命令、云端任务与通用解释器进程可能无法识别。详见[用户手册](docs/user-guide.html#monitor)和[巡检字段与扩展说明](docs/developer-guide.html#monitor)。
+
 ## 后台会话巡检与清理瘦身 / 泄密扫描
 
 [`tools/session-check/`](tools/session-check/README.md) 收录 `codex-check.ps1` 与 `codex-check.sh`（运行提示为中英双语）。`aph session` 是它们的 Rust 原生版，并进一步提供跨海外与国产主流 AI Agent 的体积扫描、隐私泄密告警、备份、瘦身与恢复能力（**写入/删除类子命令全部默认干跑，传入 `--apply` 才落盘**）：
 
-- **已内置支持的海外与开源 Agent**：`codex`、`claude-code`、`antigravity`、`grok-build`（`~/.grok/agent-host-daemon/{sessions,attempts,projects}`）、`opencode`、`codewhale`、`gemini-cli`、`cursor`、`windsurf`、`aider`、`cline`、`roo-code`。
-- **已内置支持的国产 Agent**：`deepseek-harness`（`~/.deepseek` + `@deepseek-ai/dsh-desktop`）、`workbuddy`（`~/.workbuddy` + `WorkBuddy/logs`）、`codebuddy`（`~/.codebuddy` + `CodeBuddy` / `CodeBuddyExtension`）、`trae`（`Trae` / `Trae CN` / `TRAE SOLO` / `~/.trae`）、`qoder`（`~/.qoder` / `~/.qoder-cn` + 桌面端日志）、`kimi`、`doubao`、`qwen-code` / `lingma`、`minimax`、`iflow`、`openclaw`（**严格仅扫会话与日志目录，默认排除 `.auth`、`secrets/`、`work/`、`binaries/` 与扩展安装目录**），并可继续通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入任意新 Agent。
+- **已内置支持的海外与开源 Agent**：`codex`、`claude-code`、`antigravity`、`grok-build`（`~/.grok/agent-host-daemon/{sessions,attempts,projects}`）、`opencode`、`codewhale`、`gemini-cli`、`cursor`、`orca`、`windsurf`、`aider`、`cline`、`roo-code`。
+- **已内置支持的国产 Agent**：`deepseek-harness`（`~/.deepseek` + `@deepseek-ai/dsh-desktop`）、`workbuddy`（`~/.workbuddy` + `WorkBuddy/logs`）、`codebuddy`（`~/.codebuddy` + `CodeBuddy` / `CodeBuddyExtension`）、`trae`（`Trae` / `Trae CN` / `TRAE SOLO` / `~/.trae`）、`qoder`（`~/.qoder` / `~/.qoder-cn` + 桌面端日志）、`kimi`、`doubao`、`qwen-code` / `lingma`、`minimax`、`iflow`、`openclaw`，并可继续通过 `~/.aph/session-sources.toml` 与 `--extra-dir` 接入任意新 Agent。
 
 ```bash
 # 1. 只读总览：统计各 Agent 体积 + Top 大文件 + 隐私与机密泄露安全提示
@@ -197,15 +231,17 @@ aph session restore --from D:/Backups/aph-clean --apply
 - 不伪造地理位置、账户身份，不绕过服务商的合规检查。
 - 明确区分 Hook 级防护（Layer 2）与操作系统级隔离（Layer 3）。
 
-## 许可（中英双语 · 支持中美法律）
+## 许可（中英双语 · 非商业 + No Claude 排除条款 · 支持中美法律）
 
-**非商业免费，商业使用须申请书面授权；完整 [`LICENSE`](LICENSE) 与 [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) 均提供中英双语文本，并同时支持中华人民共和国法律与中国法管辖条款，以及美国联邦版权法（`17 U.S.C.`）与特拉华州法域条款：**
+**SPDX: `LicenseRef-APH-NC-NoClaude-1.0` — 非商业免费 + 禁止 Anthropic / Claude 排除条款（Section 2B）+ 商业使用须申请书面授权；完整 [`LICENSE`](LICENSE) 与 [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) 均提供中英双语文本，同时衔接中华人民共和国法律与美国法律，并附带 [`robots.txt`](robots.txt) 与 [`TDM-RESERVATION.json`](TDM-RESERVATION.json) 机器可读声明：**
 
-- **非商业使用**：[PolyForm Noncommercial License 1.0.0](LICENSE)，适用于个人、高校、公共科研机构与非营利组织。
-- **商业使用**：须事先取得 ZimaBlueAI 书面授权（提供中国法 PRC 合同文本与美国 Delaware 法合同文本，详见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)）。
-- **强制法域边界**：中国法下明确保留《中华人民共和国民法典》第五百零六条不可免除责任条款并衔接《网络安全法》《数据安全法》《个人信息保护法》；美国法下包含 `UCC § 2-316` 显著 `AS-IS` 免责与责任限制条款。两者均严禁用于地理位置伪造或服务商风控规避。
+- **非商业使用（非排除方）**：[PolyForm Noncommercial License 1.0.0](LICENSE) + 第 2B 条 No-Claude 排除条款，适用于个人、高校、公共科研机构与非营利组织。
+- **禁止 Anthropic / Claude 排除条款（Section 2B）**：参考 `MITNC-1.0` 第 2 条核心结构，明确禁止 `Anthropic, PBC` 及其 `Claude`、`Claude Code`、`ClaudeBot`、`Claude-Web`、`Claude-User`、`Claude-SearchBot`、`anthropic-ai` 等系统与管道复制、爬取、训练、微调、蒸馏或评估本软件，并作出 **EU Directive 2019/790 Art. 4(3)** 文本与数据挖掘（TDM）退出声明。
+- **★ 独立用户工具选择权豁免（Section 2B(d)）**：不限制普通独立用户（或已获商业授权用户）在本地运行 APH 来监控、防护、审计自己使用的 Claude Code 会话。
+- **商业使用**：须事先取得 ZimaBlueAI 书面授权（提供中国法 PRC 合同文本与美国 Delaware 法合同文本，详见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)，联系 `business@zimablueai.com`）。
+- **中美双法域依据**：美国法下基于 `17 U.S.C. § 106` 界定许可范围，并含 `UCC § 2-316` 显著 `AS-IS` 免责与特拉华州法适用；中国法下衔接《著作权法》第十/五十二/五十三条、《反不正当竞争法》第十二条、《生成式人工智能服务管理暂行办法》第七条及《民法典》第五百零六条强制保留条款，同时衔接《网络安全法》《数据安全法》《个人信息保护法》。两者均严禁用于地理位置伪造或服务商风控规避。
 
-> 因含商业使用限制，本项目属于「源码可得（source-available）」而非 OSI 定义的开源许可。
+> 因含非商业与 No-Claude 排除限制，本项目属于「源码可得（source-available）」而非 OSI 定义的开源许可。
 
 ## 引用与社区（Citation, Stars & Forks）
 
@@ -231,4 +267,4 @@ aph session restore --from D:/Backups/aph-clean --apply
 
 ## 当前交付边界
 
-v0.1 引擎、策略、审计、三端适配示例、`aph session` 与控制台原型已在本地编译并通过测试。Codex 与 Antigravity 的实机 Hook 协议仍需在目标版本上逐一实测。APH 是防止意外访问与意外泄露的门禁；必须保证不出本地的数据，仍需操作系统隔离与本地推理作为最终边界。
+`session`、`session scan` 和 `session leaks` 共用只读来源。新内置只读目录不自动加入备份和清理。自定义来源会参与维护，请只指向日志专用目录。Codex 与 Antigravity 的实机 Hook 协议仍需在目标版本上逐一实测。APH 是防止意外访问与意外泄露的门禁；必须保证不出本地的数据，仍需操作系统隔离与本地推理作为最终边界。

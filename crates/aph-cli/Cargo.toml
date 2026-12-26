@@ -2,7 +2,7 @@
 name = "aph-cli"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "APH · Agent Privacy Hooks (智能体隐私门禁) — local, cross-agent privacy and safety gate enforced before AI coding agents run tools"
 repository = "https://github.com/ZimaBlueAI/APH"

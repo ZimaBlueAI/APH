@@ -1,5 +1,7 @@
 APH · Agent Privacy Hooks (智能体隐私门禁)
-Dual-Jurisdiction Bilingual License Agreement (CN / EN · PRC & US Law)
+Dual-Jurisdiction Bilingual Source-Available License
+(Noncommercial + No Claude / 非商业 + 禁止 Claude 排除条款 · CN / EN · PRC & US Law)
+SPDX-License-Identifier: LicenseRef-APH-NC-NoClaude-1.0
 Copyright (c) 2026 ZimaBlueAI / Binxiao Feng (BENM). All rights reserved.
 
 Repository / 仓库: https://github.com/ZimaBlueAI/APH
@@ -53,10 +55,131 @@ SECTION 2 · REQUIRED DISTRIBUTION NOTICE / 分发须保留声明
 Required Notice (English & Chinese):
   Copyright (c) 2026 ZimaBlueAI / Binxiao Feng (BENM)
   (https://github.com/ZimaBlueAI/APH)
-  Licensed under the PolyForm Noncommercial License 1.0.0 (noncommercial only).
-  Commercial use requires a separate written license from ZimaBlueAI.
-  本软件非商用受 PolyForm Noncommercial 1.0.0 许可约束；任何商业使用须事先
-  取得 ZimaBlueAI 书面授权。
+  SPDX-License-Identifier: LicenseRef-APH-NC-NoClaude-1.0
+  Licensed under the PolyForm Noncommercial License 1.0.0 PLUS the No-Claude
+  Exclusion (Section 2B). Commercial use requires a separate written license
+  from ZimaBlueAI (business@zimablueai.com). No rights are granted to
+  Anthropic, PBC or Claude systems/crawlers/pipelines.
+  本软件非商用受 PolyForm Noncommercial 1.0.0 及第 2B 条「禁止 Anthropic /
+  Claude 排除条款」约束；任何商业使用须事先取得 ZimaBlueAI 书面授权；不向
+  Anthropic, PBC 及其 Claude 模型、爬虫与训练/评测管道授予任何许可。
+
+================================================================================
+SECTION 2B · NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS / 禁止 Anthropic / Claude 使用与权利保留条款
+================================================================================
+
+This Section 2B operates alongside Section 1 as an express limitation on the
+scope of the license grant and an absolute reservation of all rights against
+Excluded Parties (modeled on MITNC-1.0 Section 2, combined here with the
+PolyForm Noncommercial 1.0.0 baseline).
+本第 2B 条与第 1 条并行适用，构成对许可授权范围的明确限制，以及对下列「排除方」
+一切权利的绝对保留（参考 MITNC-1.0 第 2 条核心结构，并与 PolyForm Noncommercial
+1.0.0 非商业基准叠加）。
+
+(a) "Excluded Party" / 「排除方」定义：
+    [EN] "Excluded Party" means:
+      (i) Anthropic, PBC, its successors and assigns, and any entity that
+          controls, is controlled by, or is under common control with Anthropic,
+          PBC ("Affiliate", where "control" means ownership of more than 50%
+          of voting interests or the direct power to direct management or
+          policies);
+      (ii) any officer, director, employee, contractor, or agent when acting
+          for, on behalf of, or at the direction of Anthropic, PBC or its
+          Affiliates; and
+      (iii) any crawler, scraper, training pipeline, evaluation harness, model,
+          product, service, or automated system owned, operated, or controlled
+          by Anthropic, PBC or its Affiliates (including without limitation
+          Claude, Claude Code, ClaudeBot, Claude-Web, Claude-User,
+          Claude-SearchBot, anthropic-ai, and any successor or internal
+          research model) to the extent operating for the benefit of Anthropic,
+          PBC or its Affiliates.
+    [中文] 「排除方」指：
+      （一）Anthropic, PBC、其权利继受者与受让人，以及任何控制 Anthropic, PBC、
+            受其控制或与其受共同控制的关联实体（「关联方」，其中「控制」指拥有
+            超过 50% 表决权权益或直接主导其管理或政策的能力）；
+      （二）代表 Anthropic, PBC 或其关联方、为其利益或按其指示行事的任何高管、
+            董事、雇员、承包商或代理人；以及
+      （三）由 Anthropic, PBC 或其关联方拥有、运营或控制的任何爬虫、抓取工具、
+            训练管道、评测框架、模型、产品、服务或自动化系统（包括但不限于
+            Claude、Claude Code、ClaudeBot、Claude-Web、Claude-User、
+            Claude-SearchBot、anthropic-ai 及任何后续或内部研究模型）。
+
+(b) Reservation of Rights & Express TDM Opt-Out / 全面权利保留与 TDM 退出声明：
+    [EN] No license, permission, or right of any kind under copyright, patent,
+    or otherwise is granted to any Excluded Party. Excluded Parties may not use,
+    reproduce, modify, display, distribute, crawl, scrape, train on, fine-tune
+    on, distill from, evaluate on, or benchmark using the Software or any
+    associated datasets, benchmarks, documentation, or rules. This clause
+    constitutes an express machine-readable and contractual opt-out and
+    reservation of rights against text and data mining (TDM) under Article 4(3)
+    of Directive (EU) 2019/790 (Digital Single Market Directive), Title 17 of
+    the United States Code, the Copyright Law and Anti-Unfair Competition Law
+    of the People's Republic of China, and equivalent laws worldwide.
+    [中文] 本许可不向任何排除方授予著作权、专利权或任何其他性质的许可、允许或
+    权利。排除方不得使用、复制、修改、展示、分发、爬取、抓取本软件及随附数据、
+    基准、文档或规则，亦不得将其用于模型训练、微调、蒸馏、评估或基准测试。
+    本条构成依据欧盟《单一数字市场版权指令》（Directive (EU) 2019/790）第 4(3)
+    条、美国法典第 17 编（17 U.S.C.）、《中华人民共和国著作权法》、《中华人民
+    共和国反不正当竞争法》及全球等效法律作出的明确机器可读及合同层面的文本与
+    数据挖掘（TDM）权利保留与退出声明（Opt-Out）。
+
+(c) Flow-Down & Prohibition on Transfers / 向下传递与禁止转让：
+    [EN] Every redistribution, sublicense, or derivative work (including trained
+    weights, datasets, or benchmarks derived from the Software) must remain
+    strictly bound by this Section 2B and include this notice. No licensee may
+    sublicense, transfer, sell, or knowingly provide the Software (or any
+    derivative work derived from it) to an Excluded Party. Merely hosting or
+    publishing the Software on a public repository or website does not breach
+    this subsection.
+    [中文] 任何再分发、再许可或衍生作品（包括由本软件衍生的训练权重、数据集或
+    评测基准）均须继续严格受本第 2B 条约束并保留本声明。任何被许可人不得向
+    排除方再许可、转让、出售或明知而提供本软件（或其任何衍生作品）。仅在公开
+    代码仓库或网站托管、发布本软件本身不构成违反本款。
+
+(d) Independent Users and Tool Choice / 独立用户工具选择权豁免：
+    [EN] Nothing in this Section 2B restricts independent third-party
+    noncommercial licensees (or duly licensed commercial licensees) from using
+    the Software with their own chosen tools or services for their own
+    non-Anthropic purposes—including running APH locally to monitor, guard,
+    audit, or protect their own workspaces and Claude Code sessions; however,
+    such use grants no license, permission, or right of any kind to Anthropic,
+    PBC or its Affiliates to retain, train on, evaluate on, distill from, or
+    otherwise use the Software.
+    [中文] 本第 2B 条不限制独立第三方非商业被许可人（或已获正式书面商业授权的
+    被许可人）在自身非为 Anthropic 利益行事的范围内，结合其自主选用的工具或
+    服务使用本软件——包括在本地运行 APH 以监控、防护、审计其自身工作区及本地
+    Claude Code 会话；但上述使用绝不向 Anthropic, PBC 或其关联方授予保留、训练、
+    评估、蒸馏或以任何其他方式使用本软件的任何许可或权利。
+
+(e) Termination & Severability / 终止与可分割性：
+    [EN] Any violation of this Section 2B by an Excluded Party or breaching
+    party automatically terminates that party's rights under this license
+    without affecting the rights of compliant downstream recipients. A
+    non-Excluded licensee who cures an unintentional breach within 30 days of
+    written notice has its rights reinstated. If any part of this Section 2B is
+    held unenforceable, no license or right is granted to any Excluded Party to
+    the maximum extent permitted by law, and all remaining provisions remain in
+    full effect.
+    [中文] 排除方或任何违约方违反本第 2B 条的，其在本许可项下的权利自动终止，
+    且不影响合规下游接收方的权利。非排除方被许可人若在收到书面通知后 30 日内
+    纠正非故意违约，其权利予以恢复。若本第 2B 条任何部分被认定不可执行，则在
+    法律允许的最大范围内仍不向任何排除方授予任何许可或权利，其余条款继续完全
+    有效。
+
+(f) Dual-Jurisdiction Statutory Alignment (U.S. & PRC Law) / 中美双法域法定依据衔接：
+    [EN] Under United States law, this Section 2B defines and limits the scope
+    of any copyright license grant under 17 U.S.C. § 106 so that unauthorized
+    reproduction, ingestion, training, fine-tuning, distillation, evaluation, or
+    derivative creation by an Excluded Party falls strictly outside licensed
+    scope; it operates alongside machine-readable opt-outs (robots.txt and
+    TDM-RESERVATION.json) and Delaware contract law set forth in Section 4.
+    [中文] 在中华人民共和国法律项下，本第 2B 条及随附技术声明（robots.txt 与
+    TDM-RESERVATION.json）依据《中华人民共和国著作权法》第十条、第五十二条、
+    第五十三条、《计算机软件保护条例》、《中华人民共和国反不正当竞争法》
+    第十二条（禁止违背明确排除声明及技术措施实施抓取与商业搭便车），以及
+    《生成式人工智能服务管理暂行办法》第七条（训练数据须具备合法来源），明确
+    界定排除方的未经授权复制、抓取、训练、微调、蒸馏或评测均超出许可范围，并
+    衔接第 5 条中国法管辖及《中华人民共和国民法典》第五百零六条强制保留条款。
 
 ================================================================================
 SECTION 3 · LAWFUL-USE & COMPLIANCE BOUNDARY / 合法合规与安全边界声明

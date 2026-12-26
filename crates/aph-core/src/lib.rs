@@ -3,82 +3,115 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Supported AI coding agent runtimes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentKind {
-    ClaudeCode,
-    Codex,
-    Antigravity,
-    DeepSeekHarness,
-    WorkBuddy,
-    CodeBuddy,
-    Trae,
-    Qoder,
-    OpenCode,
-    CodeWhale,
-    Kimi,
-    Doubao,
-    QwenCode,
-    MiniMax,
-    Cursor,
-    Windsurf,
-    Cline,
-    RooCode,
-    GrokBuild,
-    Generic,
+// Keep CLI filters, hook identity and audit labels on the same names. A name
+// here means APH can accept normalized events, not that a native hook exists.
+macro_rules! agents {
+    ($($variant:ident => $name:literal $(| $alias:literal)*,)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum AgentKind { $($variant,)+ Generic }
+
+        impl AgentKind {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            pub fn parse(s: &str) -> Result<Self, String> {
+                match s.trim().to_ascii_lowercase().as_str() {
+                    $($name $(| $alias)* => Ok(Self::$variant),)+
+                    "generic" | "custom" => Ok(Self::Generic),
+                    other => Err(format!("Unsupported agent: {other}")),
+                }
+            }
+
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)+
+                    Self::Generic => "generic",
+                }
+            }
+        }
+    };
 }
 
-impl AgentKind {
-    pub fn parse(s: &str) -> Result<Self, String> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "claude" | "claude-code" | "claude_code" => Ok(Self::ClaudeCode),
-            "codex" => Ok(Self::Codex),
-            "antigravity" | "agy" => Ok(Self::Antigravity),
-            "deepseek" | "dsh" | "deepseek-harness" | "deepseek_harness" => Ok(Self::DeepSeekHarness),
-            "wb" | "workbuddy" => Ok(Self::WorkBuddy),
-            "cb" | "codebuddy" => Ok(Self::CodeBuddy),
-            "trae" | "trae-solo" | "trae-cn" => Ok(Self::Trae),
-            "qoder" | "qoder-cn" => Ok(Self::Qoder),
-            "opencode" | "open-code" => Ok(Self::OpenCode),
-            "codewhale" | "code-whale" | "cw" => Ok(Self::CodeWhale),
-            "kimi" | "kimi-work" | "kimi-desktop" | "kimi-code" => Ok(Self::Kimi),
-            "doubao" | "doubao-work" => Ok(Self::Doubao),
-            "qwen" | "qwen-code" | "lingma" => Ok(Self::QwenCode),
-            "minimax" | "minimax-code" => Ok(Self::MiniMax),
-            "cursor" => Ok(Self::Cursor),
-            "windsurf" => Ok(Self::Windsurf),
-            "cline" => Ok(Self::Cline),
-            "roo" | "roo-code" => Ok(Self::RooCode),
-            "grok" | "grok-build" | "grok_build" | "grokbot" => Ok(Self::GrokBuild),
-            "generic" | "custom" => Ok(Self::Generic),
-            other => Err(format!("Unsupported agent: {other}")),
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::ClaudeCode => "claude-code",
-            Self::Codex => "codex",
-            Self::Antigravity => "antigravity",
-            Self::DeepSeekHarness => "deepseek-harness",
-            Self::WorkBuddy => "workbuddy",
-            Self::CodeBuddy => "codebuddy",
-            Self::Trae => "trae",
-            Self::Qoder => "qoder",
-            Self::OpenCode => "opencode",
-            Self::CodeWhale => "codewhale",
-            Self::Kimi => "kimi",
-            Self::Doubao => "doubao",
-            Self::QwenCode => "qwen-code",
-            Self::MiniMax => "minimax",
-            Self::Cursor => "cursor",
-            Self::Windsurf => "windsurf",
-            Self::Cline => "cline",
-            Self::RooCode => "roo-code",
-            Self::GrokBuild => "grok-build",
-            Self::Generic => "generic",
-        }
-    }
+agents! {
+    Codex => "codex",
+    ClaudeCode => "claude-code" | "claude" | "claude_code",
+    Antigravity => "antigravity" | "agy",
+    Cursor => "cursor" | "cursor-agent" | "cursor-cli",
+    Trae => "trae" | "trae-solo" | "trae-cn" | "trae-cli",
+    Qoder => "qoder" | "qoder-cn" | "qodor" | "qodercli" | "qoder-cli",
+    Orca => "orca" | "orca-dev",
+    CodeWhale => "codewhale" | "code-whale" | "cw" | "codew" | "deepseek-tui",
+    DeepSeekHarness => "deepseek-harness" | "deepseek_harness" | "deepseek" | "dsh" | "dsh-desktop",
+    OpenCode => "opencode" | "open-code" | "opencode-desktop",
+    GrokBuild => "grok-build" | "grok" | "grok_build" | "grokbot",
+    WorkBuddy => "workbuddy" | "wb",
+    CodeBuddy => "codebuddy" | "cb",
+    Kimi => "kimi" | "kimi-work" | "kimi-desktop" | "kimi-code",
+    Doubao => "doubao" | "doubao-work",
+    QwenCode => "qwen-code" | "qwen" | "lingma",
+    MiniMax => "minimax" | "minimax-code",
+    Windsurf => "windsurf",
+    Cline => "cline",
+    RooCode => "roo-code" | "roo",
+    GeminiCli => "gemini-cli" | "gemini",
+    Aider => "aider",
+    IFlow => "iflow",
+    // Coding agents, runtimes and CLI tools with matching submodule names.
+    AgentBrowser => "agent-browser",
+    AgentOrchestrator => "agent-orchestrator",
+    AgentZero => "agent-zero" | "a0-launcher",
+    ClaudeMem => "claude-mem",
+    CodexPlusPlus => "codex-plusplus",
+    DeepSeekReasonix => "deepseek-reasonix" | "reasonix",
+    ForgeCode => "forgecode" | "forge",
+    GentleAi => "gentle-ai",
+    Happier => "happier",
+    Hermes => "hermes-agent" | "hermes" | "hermes-acp",
+    JCode => "jcode",
+    Maka => "maka",
+    Multica => "multica",
+    Octo => "octo-cli",
+    Octos => "octos",
+    Omnigent => "omnigent" | "omni",
+    OpenClaude => "openclaude",
+    OpenClacky => "openclacky" | "clacky",
+    OpenHands => "openhands" | "agent-canvas",
+    OpenHarness => "openharness" | "openh" | "ohmo",
+    OpenWork => "openwork",
+    Pi => "pi" | "pi-coding-agent",
+    PrimeAgent => "prime-agent",
+    Ruflo => "ruflo" | "claude-flow",
+    Ecc => "ecc" | "everything-claude-code",
+    OpenAgent => "on-my-openagent" | "oh-my-openagent" | "oh-my-opencode" | "lazycodex",
+    OpenClaw => "openclaw",
+    OpenClawLark => "openclaw-lark",
+    OpenFang => "openfang",
+    IronClaw => "ironclaw",
+    ZeroClaw => "zeroclaw",
+    PicoClaw => "picoclaw",
+    NullClaw => "nullclaw",
+    MicroClaw => "microclaw",
+    NanoBot => "nanobot" | "nanobot-desktop-tui",
+    NemoClaw => "nemoclaw",
+    FastClaw => "fastclaw",
+    HiClaw => "hiclaw",
+    LarkCli => "lark-cli",
+    OpenCli => "opencli",
+    TeamAi => "teamai-cli" | "teamai",
+    WechatCli => "wechat-cli",
+    OpenSpec => "openspec",
+    SpecKit => "spec-kit" | "specify" | "specify-cli",
+    CliAnything => "cli-anything",
+    Peekaboo => "peekaboo" | "peekaboo-mcp",
+    Gstack => "gstack",
+    Gbrain => "gbrain",
+    Rea => "rea" | "rea-agents",
+    OmniRoute => "omniroute",
+    AgentMemory => "agentmemory",
+    CodebaseMemory => "codebase-memory-mcp",
+    Graphify => "graphify",
+    OpenViking => "openviking",
+    Skvm => "skvm",
+    Headroom => "headroom",
 }
 
 /// Lifecycle event normalized across agents.
@@ -314,7 +347,7 @@ pub fn parse_json(input: &str) -> Result<JsonValue, JsonError> {
         bytes: clean.as_bytes(),
         pos: 0,
     };
-    let val = parser.parse_value()?;
+    let val = parser.parse_value(0)?;
     parser.skip_ws();
     if parser.pos != parser.bytes.len() {
         return Err(JsonError {
@@ -355,11 +388,15 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn parse_value(&mut self) -> Result<JsonValue, JsonError> {
+    fn parse_value(&mut self, depth: usize) -> Result<JsonValue, JsonError> {
+        // Both hook payloads and session lines may be untrusted.
+        if depth > 64 {
+            return Err(self.err("JSON nesting exceeds 64 levels"));
+        }
         self.skip_ws();
         match self.peek() {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
+            Some(b'{') => self.parse_object(depth + 1),
+            Some(b'[') => self.parse_array(depth + 1),
             Some(b'"') => self.parse_string().map(JsonValue::Str),
             Some(b't') => self.expect_literal(b"true", JsonValue::Bool(true)),
             Some(b'f') => self.expect_literal(b"false", JsonValue::Bool(false)),
@@ -503,7 +540,7 @@ impl<'a> JsonParser<'a> {
         u16::from_str_radix(s, 16).map_err(|_| self.err("Invalid hex digit"))
     }
 
-    fn parse_array(&mut self) -> Result<JsonValue, JsonError> {
+    fn parse_array(&mut self, depth: usize) -> Result<JsonValue, JsonError> {
         self.next(); // '['
         let mut items = Vec::new();
         self.skip_ws();
@@ -512,7 +549,7 @@ impl<'a> JsonParser<'a> {
             return Ok(JsonValue::Array(items));
         }
         loop {
-            items.push(self.parse_value()?);
+            items.push(self.parse_value(depth)?);
             self.skip_ws();
             match self.next() {
                 Some(b',') => continue,
@@ -522,7 +559,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn parse_object(&mut self) -> Result<JsonValue, JsonError> {
+    fn parse_object(&mut self, depth: usize) -> Result<JsonValue, JsonError> {
         self.next(); // '{'
         let mut map = BTreeMap::new();
         self.skip_ws();
@@ -537,7 +574,7 @@ impl<'a> JsonParser<'a> {
             if self.next() != Some(b':') {
                 return Err(self.err("Expected ':'"));
             }
-            let val = self.parse_value()?;
+            let val = self.parse_value(depth)?;
             map.insert(key, val);
             self.skip_ws();
             match self.next() {
@@ -724,6 +761,12 @@ mod tests {
     fn fails_on_malformed_json() {
         let err = parse_json("{bad json");
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn rejects_excessive_json_depth() {
+        let nested = format!("{}0{}", "[".repeat(2000), "]".repeat(2000));
+        assert!(parse_json(&nested).is_err());
     }
 
     #[test]

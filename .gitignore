@@ -4,6 +4,13 @@
 /target/
 **/target/
 /dist/
+# Local design drafts and generated promotional material
+/assets/poster/
+# Machine-specific session sources and monitoring state
+/session-sources.toml
+/trifecta_state.tsv
+/.understand-anything/
+/.gstack/
 Cargo.rs.bk
 *.pdb
 *.exe

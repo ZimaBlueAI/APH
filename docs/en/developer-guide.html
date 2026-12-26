@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH developer guide · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">APH Docs</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html">Command builder</a>
+      <a href="user-guide.html">User guide</a>
+      <a href="best-practices.html">Best practices</a>
+      <a href="developer-guide.html" class="active" aria-current="page">Developer guide</a>
+    </nav>
+    <nav class="languages" aria-label="Language">
+      <a lang="zh-CN" hreflang="zh-CN" href="../developer-guide.html">中文</a>
+      <a lang="en" hreflang="en" href="developer-guide.html" aria-current="true">English</a>
+      <a lang="fr" hreflang="fr" href="../fr/developer-guide.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" type="search" aria-label="Search this guide" placeholder="Search this guide">
+    <div id="results" role="status"></div>
+    <div class="toc-title">On this page</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#tour">First build</a></li>
+      <li><a href="#monitor">Session JSON</a></li>
+      <li><a href="#d1">1. Engineering constraints</a></li>
+      <li><a href="#d2">2. Workspace map</a></li>
+      <li><a href="#d3">3. Wire formats</a></li>
+      <li><a href="#extend">Add a tool</a></li>
+      <li><a href="#d4">4. Rules and regression tests</a></li>
+      <li><a href="#d5">5. File watcher internals</a></li>
+      <li><a href="#d6">6. Tests and packaging</a></li>
+      <li><a href="#d7">7. License and contributions</a></li>
+    </ul>
+  </aside>
+  <main>
+    <div class="doc-hero">
+      <h1>APH developer guide</h1>
+      <p>Build the project, trace a hook decision and inspect a session snapshot. When adding a tool, decide which signals it exposes and whether it can act on a hook decision.</p>
+    </div>
+    <section class="chapter" id="tour">
+      <h2>Build and debug locally</h2>
+      <p>Use stable Rust and Cargo at the workspace root. Running through Cargo selects the local executable even when another version is on PATH.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>cargo build --workspace
+cargo test --workspace
+cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
+      <p>The last command should print one JSON object with <code>orca</code> and <code>qoder</code>, even on a machine without either client. Run <code>cargo test -p aph-cli session::tests</code> for isolated examples.</p>
+      <h3>Trace a hook event</h3>
+      <ul>
+        <li><code>main.rs → cmd_check</code> parses options and loads the active policy. It accepts up to 2 MiB of UTF-8 on stdin. Inspect <code>fail_closed</code> for errors.</li>
+        <li><code>aph-core → normalize_payload</code> maps tool input, session and workspace into a single event. A recognized payload agent overrides the CLI default. Construct events from trusted host data.</li>
+        <li><code>aph-policy → PolicyConfig</code> supplies settings to <code>aph-detector → evaluate_event</code>. The guard in <code>gate.rs</code> evaluates combined risks across a session. The fixture session <code>test</code> skips that guard.</li>
+        <li><code>aph-audit → write_audit_entry</code> attempts a local write. The adapter must parse the serialized <code>PolicyDecision</code>. Exit code 0 can accompany a denial.</li>
+      </ul>
+      <h3>Minimal PowerShell event</h3>
+      <p>The command inside the example is data. Only APH runs. Expect <code>decision</code> to be <code>allow</code> and check the audit file in the build directory.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>'{"session_id":"test","tool_name":"shell","tool_input":{"command":"cargo test"}}' | .\target\debug\aph.exe check --agent orca --format standard --audit-log target/aph-example.jsonl</pre></div>
+    </section>
+    <section class="chapter" id="monitor">
+      <h2>Follow a session snapshot</h2>
+      <ul>
+        <li><code>Options::parse</code> validates polling, time windows and formats. <code>catalog</code> merges <code>AgentKind::ALL</code> with custom sources and applies submodule and name filters at startup.</li>
+        <li><code>observation_sources</code> assembles log paths. <code>walk</code> checks budgets per entry and skips symlinks. Cursor projects contribute only <code>agent-transcripts</code> and OpenClaw agents only <code>sessions</code>, alongside dedicated log directories.</li>
+        <li><code>process_counts</code> reads executable names once per pass from <code>tasklist</code> or <code>ps</code>. <code>inspect</code> filters by modification time and sorts newest first. No full command lines are collected.</li>
+        <li><code>Report</code> emits text or JSON. <code>terminal.rs</code> sends progress to stderr and suppresses effects in pipes, CI, machine formats and environments with <code>NO_COLOR</code> or <code>TERM=dumb</code>.</li>
+      </ul>
+      <p>Each pass shares 20 seconds. Per tool, APH visits up to 20,000 entries and six levels, retaining 30 files. For Codex it checks structured fields in the last 2 MiB of up to five JSONL files. It skips a truncated first line and lines over 128 KiB. The JSON parser rejects nesting beyond 64 levels.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session --agent orca --format json</pre></div>
+      <p>Example without activity. <code>--watch</code> emits one object per line. <code>--list --format json</code> returns an array of names and configured-source indicators.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>{"ts_epoch_s":1700000000,"hours":48,"partial":false,"agents":[{"agent":"orca","processes":0,"roots":0,"recent_files":0,"total_bytes":0,"latest_epoch_s":null,"partial":false}]}</pre></div>
+      <table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
+        <tr><td><code>ts_epoch_s</code>, <code>hours</code></td><td>Start time in Unix seconds and lookback period in hours.</td></tr>
+        <tr><td><code>agent</code>, <code>processes</code></td><td>Canonical name and process count. A missing process list yields <code>null</code>.</td></tr>
+        <tr><td><code>roots</code></td><td>Unique directories present. In the catalog, <code>log_sources</code> only indicates configured paths.</td></tr>
+        <tr><td><code>recent_files</code>, <code>total_bytes</code></td><td>Selected recent files and their combined size. For a broader inventory run <code>session scan --no-secrets</code>.</td></tr>
+        <tr><td><code>latest_epoch_s</code></td><td>Latest matching modification time or <code>null</code>.</td></tr>
+        <tr><td><code>partial</code></td><td>Sampling or traversal was limited. The top-level flag also covers failures to read the process list.</td></tr>
+        <tr><td><code>goal_starts</code>, <code>usage_limit_hits</code></td><td>Codex only. Consecutive windows overlap. Do not sum them.</td></tr>
+      </tbody></table>
+    </section>
+    <section class="chapter" id="d1">
+      <h2>1. Engineering constraints</h2>
+      <p>All crates forbid unsafe code and use no third-party crates. Invalid input, oversize payloads and policy loading failures deny the request. Raw commands and payloads are excluded from audit by default. Standard monitoring runs locally. The watcher can send notifications when a webhook is explicitly configured.</p>
+    </section>
+    <section class="chapter" id="d2">
+      <h2>2. Workspace map</h2>
+<svg class="arch-svg" viewBox="0 0 760 220" role="img" aria-label="APH crate dependencies">
+        <rect x="20" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="92" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-core</text>
+        <text x="92" y="61" text-anchor="middle" font-size="11" fill="#52616F">JSON / Types / Wire</text>
+
+        <rect x="205" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="277" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-policy</text>
+        <text x="277" y="61" text-anchor="middle" font-size="11" fill="#52616F">TOML Parser / Config</text>
+
+        <rect x="390" y="20" width="160" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="470" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-detector</text>
+        <text x="470" y="61" text-anchor="middle" font-size="11" fill="#52616F">TAMPER-002 / 7-Domain</text>
+
+        <rect x="590" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="662" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-audit</text>
+        <text x="662" y="61" text-anchor="middle" font-size="11" fill="#52616F">Redacted JSONL Writer</text>
+
+        <rect x="110" y="130" width="540" height="68" rx="12" fill="#16212B"/>
+        <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">aph-cli (single binary: aph / aph.exe)</text>
+        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs  ·  watch.rs  ·  terminal.rs  ·  gate.rs (Trifecta + Stop)  ·  advisor.rs  ·  session.rs  ·  session_maint.rs</text>
+
+        <path d="M92 74 L210 130 M277 74 L300 130 M470 74 L440 130 M662 74 L550 130" stroke="#8C5826" stroke-width="2" fill="none"/>
+      </svg>
+      <table><thead><tr><th>Module</th><th>Responsibility</th></tr></thead><tbody>
+        <tr><td><code>aph-core</code></td><td>JSON, normalized events, agent aliases and wire formats.</td></tr>
+        <tr><td><code>aph-policy</code></td><td>TOML subset and policy configuration.</td></tr>
+        <tr><td><code>aph-detector</code></td><td>Rule evaluation, sensitive data and leak detection.</td></tr>
+        <tr><td><code>aph-audit</code></td><td>Redacted JSONL audit writer.</td></tr>
+        <tr><td><code>aph-cli/src/main.rs</code></td><td>Dispatch, installed paths, policies and adapter previews.</td></tr>
+        <tr><td><code>session.rs</code>, <code>session_maint.rs</code></td><td>Polling, discovery, leak checks, backups and recovery.</td></tr>
+        <tr><td><code>watch.rs</code>, <code>terminal.rs</code></td><td>File baselines, locks, rollback and terminal output.</td></tr>
+        <tr><td><code>advisor.rs</code>, <code>gate.rs</code></td><td>Rule and skill review, session guard and Stop checks.</td></tr>
+      </tbody></table>
+    </section>
+    <section class="chapter" id="d3">
+      <h2>3. Wire formats</h2>
+      <table><thead><tr><th>Format</th><th>Response contract</th></tr></thead><tbody>
+        <tr><td><code>claude-code</code></td><td>Read <code>hookSpecificOutput.permissionDecision</code> for PreToolUse.</td></tr>
+        <tr><td><code>antigravity</code></td><td>Read <code>decision</code> and <code>reason</code> at the top level. SessionStart returns <code>injectSteps</code>.</td></tr>
+        <tr><td><code>standard</code></td><td>Read <code>decision</code>, <code>rule_id</code>, <code>category</code>, <code>reason</code> and <code>audit_id</code> in your bridge.</td></tr>
+      </tbody></table>
+    </section>
+    <section class="chapter" id="extend">
+      <h2>Add a tool and verify detection</h2>
+      <p>For a log-only integration try a <a href="user-guide.html#monitor">custom source</a>. For built-in support follow the Orca example.</p>
+      <ul>
+        <li>Add <code>Orca =&gt; "orca" | "orca-dev",</code> in <code>agents!</code> in <code>crates/aph-core/src/lib.rs</code>. Keep alias mappings unique.</li>
+        <li>In <code>process_agent</code>, match names exactly. Test a near match and a generic interpreter as negative cases.</li>
+        <li>Add only dedicated log paths to <code>observation_sources</code>. Test both inclusion and exclusion in a temporary tree and verify cleanup scope is unchanged.</li>
+        <li>For client hooks, add an adapter under <code>adapters/</code> and document it in <code>cmd_install</code>. Test the client with allow, ask, deny and invalid events.</li>
+      </ul>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>cargo test -p aph-cli session
+cargo run -q -p aph-cli -- session --agent orca,orca-dev --watch 1 --count 2 --format json</pre></div>
+      <p>Expect two JSON lines with one <code>orca</code> entry each and no ANSI escapes, file names or log text. Update the user guide and integration tests.</p>
+    </section>
+    <section class="chapter" id="d4">
+      <h2>4. Rules and regression tests</h2>
+      <p>For each change to <code>aph-detector</code>, pair a denial case with a legitimate operation. For <code>TAMPER-002</code>, test a removal marker on a protected write and a normal write to the same file. Keep secrets and sensitive paths out of explanations.</p>
+      <p>Use <code>tests/fixtures</code>, <code>tests/false-positives</code> and <code>tests/security-regression</code>. Check the wire format, rule ID and sanitized audit entry.</p>
+    </section>
+    <section class="chapter" id="d5">
+      <h2>5. File watcher internals</h2>
+      <ul>
+        <li><code>TermUi</code> uses terminal capabilities. <code>render_bar</code> clamps invalid inputs. <code>aph run</code> leaves the terminal to the child.</li>
+        <li><code>OsLockGuard</code> records permissions in <code>&#126;/.aph/locks/</code> and restores them on drop. After a forced exit use the saved receipt to unlock the affected session.</li>
+        <li><code>ShadowVault</code> normalizes paths, keeps changed samples in quarantine and verifies the restored copy with FNV-1a64. Popup scripts receive text via environment variables.</li>
+      </ul>
+    </section>
+    <section class="chapter" id="d6">
+      <h2>6. Tests and packaging</h2>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>cargo test --workspace
+cargo build --release --workspace
+./target/release/aph test --all
+./target/release/aph verify</pre></div>
+      <p>Run all ten self-checks, inspect policy and hook fingerprints, then use <a href="BUILD-MATRIX.md">the build matrix</a> for target-specific packaging. Test the extracted archive outside the source tree.</p>
+    </section>
+    <section class="chapter" id="d7">
+      <h2>7. License and contributions</h2>
+      <p>Read the English and Chinese text of <code>LICENSE</code> and <code>COMMERCIAL-LICENSE.md</code> in the repository or distribution. The project identifies its license as <code>LicenseRef-APH-NC-NoClaude-1.0</code>. It combines PolyForm Noncommercial 1.0.0 with section 2B exclusions. Section 2B(d) covers independent users protecting their own Claude Code sessions. For commercial permission contact <code>business@zimablueai.com</code>.</p>
+      <p>Keep <code>robots.txt</code> and <code>TDM-RESERVATION.json</code> aligned with the project notices. Exclude build outputs and private samples from contributions.</p>
+    </section>
+  </main>
+</div>
+</body>
+</html>

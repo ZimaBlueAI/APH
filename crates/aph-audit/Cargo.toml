@@ -2,7 +2,7 @@
 name = "aph-audit"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Minimal, redacted local JSONL audit writer for Agent Privacy Hooks"
 

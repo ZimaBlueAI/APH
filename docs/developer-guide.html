@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH 开发者指南 · APH</title>
+<link rel="icon" href="../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="guide.css">
+<script defer src="guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../assets/aph-logo.svg" alt="" width="36" height="36">APH 文档中心</a>
+    <nav class="navlinks" aria-label="文档">
+      <a href="index.html">命令生成器</a>
+      <a href="user-guide.html">用户手册</a>
+      <a href="best-practices.html">实践指南</a>
+      <a href="developer-guide.html" class="active" aria-current="page">开发文档</a>
+    </nav>
+    <nav class="languages" aria-label="语言">
+      <a lang="zh-CN" hreflang="zh-CN" href="developer-guide.html" aria-current="true">中文</a>
+      <a lang="en" hreflang="en" href="en/developer-guide.html">English</a>
+      <a lang="fr" hreflang="fr" href="fr/developer-guide.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" id="dev-filter" type="search" aria-label="搜索章节和命令" placeholder="搜索章节和命令…">
+    <div id="results" role="status"></div>
+    <div class="toc-title">本页目录</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#tour">编译与首次调试</a></li>
+      <li><a href="#monitor">巡检调用链与 JSON 字段</a></li>
+      <li><a href="#extend">添加工具与验证</a></li>
+      <li><a href="#d1">1. 核心工程不变量</a></li>
+      <li><a href="#d2">2. Workspace 与模块架构</a></li>
+      <li><a href="#d3">3. 线协议与新增适配器</a></li>
+      <li><a href="#d4">4. 扩展检测规则与脱敏审计</a></li>
+      <li><a href="#d5">5. 哨兵内核（watch.rs）</a></li>
+      <li><a href="#d6">6. 测试矩阵与发布流水线</a></li>
+      <li><a href="#d7">7. 中美法许可与贡献规范</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <div class="doc-hero">
+      <h1>APH 开发者指南</h1>
+      <p>从一次本地运行开始，按源码入口追踪 Hook 决策和会话巡检。新增工具时，先确认需要识别进程、读取日志，还是桥接客户端事件。</p>
+    </div>
+
+    <section class="chapter" id="tour">
+      <h2>第一次跑通本地开发环境</h2>
+      <p>准备 Rust 稳定版与 Cargo，在仓库根目录执行。下面的命令使用刚编译的二进制，方便区分工作区版本与 PATH 上已安装的版本。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>cargo build --workspace
+cargo test --workspace
+cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
+      <p>最后一条命令应输出一个 JSON 对象，其中包含 <code>orca</code> 和 <code>qoder</code> 两项。未安装客户端也能完成这个测试。需要固定的测试数据时，用 <code>cargo test -p aph-cli session::tests</code>。</p>
+      <h3>沿一次 Hook 请求阅读源码</h3>
+      <ol>
+        <li><code>main.rs → cmd_check</code> 解析选项并加载策略，最多读取 2 MiB 的 UTF-8 标准输入。格式错误时查看 <code>fail_closed</code> 输出的拒绝决策。</li>
+        <li><code>aph-core → normalize_payload</code> 把工具名称、输入、会话和工作目录归一化。载荷中可识别的 <code>agent</code> 可以覆盖命令行默认值，桥接器应从可信宿主构造事件。</li>
+        <li><code>aph-policy → PolicyConfig</code> 提供策略，<code>aph-detector → evaluate_event</code> 返回单次决策。<code>gate.rs → apply_trifecta_guard</code> 根据会话状态检查组合风险，测试会话 <code>test</code> 跳过这一层。</li>
+        <li><code>aph-audit → write_audit_entry</code> 尝试写入本地审计。<code>PolicyDecision</code> 按协议序列化。桥接器必须解析 JSON 决策，退出码 0 也可能表示拒绝。</li>
+      </ol>
+      <h3>运行一个最小事件</h3>
+      <p>下面的 PowerShell 示例只将字符串交给检测器。审计输出写到构建目录。预期标准响应中 <code>decision</code> 为 <code>allow</code>。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>'{"session_id":"test","tool_name":"shell","tool_input":{"command":"cargo test"}}' | .\target\debug\aph.exe check --agent orca --format standard --audit-log target/aph-example.jsonl</pre></div>
+      <p>用例可从 <code>tests/fixtures</code>、<code>tests/false-positives</code> 与 <code>tests/security-regression</code> 选择。先检查输入的工具名和协议，再核对规则 ID、审计中是否含有原文以及宿主是否真正执行拒绝。</p>
+    </section>
+
+    <section class="chapter" id="monitor">
+      <h2>巡检调用链与 JSON 字段</h2>
+      <ol>
+        <li><code>session.rs → Options::parse</code> 校验轮次、时间窗口和格式。<code>catalog</code> 合并 <code>AgentKind::ALL</code> 与自定义标签，依次应用子模块和工具筛选。目录清单在启动时确定。</li>
+        <li><code>session_maint.rs → observation_sources</code> 从内置目录和配置组装候选路径。<code>walk</code> 在逐个目录项上检查预算，跳过符号链接。Cursor 只取项目下的 <code>agent-transcripts</code>，OpenClaw 只取各个 Agent 的 <code>sessions</code>，两者另有独立日志来源。</li>
+        <li><code>snapshot → process_counts</code> 每轮只读取一次 <code>tasklist</code> 或 <code>ps</code> 的进程名列表，不收集完整命令行。<code>inspect</code> 依据修改时间筛选文件，再按从新到旧排序。</li>
+        <li><code>Report</code> 输出文本或结构化结果。<code>terminal.rs</code> 将进度写到 stderr。管道、CI、<code>TERM=dumb</code>、<code>NO_COLOR</code> 和机器格式均关闭巡检动效。</li>
+      </ol>
+      <p>一轮共用 20 秒预算。每个工具最多遍历 20,000 项，向下 6 层，保留 30 个文件。仅对最近的 5 个 Codex JSONL 读取末尾各 2 MiB，跳过被截断的首行和超过 128 KiB 的行。计数只检查结构化事件字段，消息正文中的示例不会计入。共享 JSON 解析器拒绝超过 64 层的嵌套。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --agent orca --format json</pre></div>
+      <p>以下为无活动时的示例。<code>--watch</code> 每轮输出一个独立对象。<code>--list --format json</code> 单独返回 <code>agent</code> 与 <code>log_sources</code> 组成的数组。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>{"ts_epoch_s":1700000000,"hours":48,"partial":false,"agents":[{"agent":"orca","processes":0,"roots":0,"recent_files":0,"total_bytes":0,"latest_epoch_s":null,"partial":false}]}</pre></div>
+      <table><thead><tr><th>字段</th><th>读取方式</th></tr></thead><tbody>
+        <tr><td><code>ts_epoch_s</code> / <code>hours</code></td><td>本轮开始时的 Unix 秒数和回看小时数。</td></tr>
+        <tr><td><code>agent</code> / <code>processes</code></td><td>规范名和匹配进程数。无法获取进程列表时为 <code>null</code>。</td></tr>
+        <tr><td><code>roots</code></td><td>本轮存在并选中的去重目录数。清单中的 <code>log_sources</code> 仅代表配置了候选来源。</td></tr>
+        <tr><td><code>recent_files</code> / <code>total_bytes</code></td><td>保留的近期文件数及其总字节数。完整占用统计用 <code>session scan --no-secrets</code>。</td></tr>
+        <tr><td><code>latest_epoch_s</code></td><td>最新匹配文件的修改时间，无结果时为 <code>null</code>。</td></tr>
+        <tr><td><code>partial</code></td><td>工具级表示遍历或采样受限。顶层还包括无法获取进程列表的情况。</td></tr>
+        <tr><td><code>goal_starts</code> / <code>usage_limit_hits</code></td><td>只有 Codex 返回。相邻快照的回看窗口重叠，不应直接累加。</td></tr>
+      </tbody></table>
+      <p>要复现无活动、进程名冲突和新增日志的情况，请看 <a href="#extend">扩展与验证清单</a>。使用者可直接阅读<a href="user-guide.html#monitor">巡检操作指南</a>。</p>
+    </section>
+
+    <section class="chapter" id="d1">
+      <h2>1. 核心工程不变量（Engineering Invariants）</h2>
+      <ul>
+        <li><strong>Pure Safe Rust：</strong>所有 crate 顶部强制启用 <code>#![forbid(unsafe_code)]</code>。</li>
+        <li><strong>零第三方依赖：</strong>仅使用 Rust <code>std</code>（含 <code>std::io::IsTerminal</code>），避免引入外部 crate。</li>
+        <li><strong>严格 Fail-Closed：</strong>解析错误、非 UTF-8、<code>&gt; 2 MiB</code> 超大载荷、策略加载失败统一返回 <code>deny</code>。</li>
+        <li><strong>最小化脱敏审计：</strong>默认 <code>store_raw_commands = false</code>、<code>store_raw_payloads = false</code>，绝不把原始命令、密钥或文件内容落盘到 <code>audit.jsonl</code>。</li>
+        <li><strong>零外连与零遥测：</strong>不调用云端模型，不发 Telemetry/Crash Report（<code>aph watch --webhook-url</code> 仅在用户显式配置时才启用）。</li>
+        <li><strong>不破坏用户环境：</strong>永不自动覆盖 <code>~/.claude/hooks/</code>；写删类命令默认干跑预览。</li>
+      </ul>
+    </section>
+
+    <section class="chapter" id="d2">
+      <h2>2. Workspace 与模块架构</h2>
+      <svg class="arch-svg" viewBox="0 0 760 220" role="img" aria-label="APH Crate Dependency Graph">
+        <rect x="20" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="92" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-core</text>
+        <text x="92" y="61" text-anchor="middle" font-size="11" fill="#52616F">JSON / Types / Wire</text>
+
+        <rect x="205" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="277" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-policy</text>
+        <text x="277" y="61" text-anchor="middle" font-size="11" fill="#52616F">TOML Parser / Config</text>
+
+        <rect x="390" y="20" width="160" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="470" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-detector</text>
+        <text x="470" y="61" text-anchor="middle" font-size="11" fill="#52616F">TAMPER-002 / 7-Domain</text>
+
+        <rect x="590" y="20" width="145" height="54" rx="10" fill="#FFFFFF" stroke="#3B668C" stroke-width="2"/>
+        <text x="662" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16212B">aph-audit</text>
+        <text x="662" y="61" text-anchor="middle" font-size="11" fill="#52616F">Redacted JSONL Writer</text>
+
+        <rect x="110" y="130" width="540" height="68" rx="12" fill="#16212B"/>
+        <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">aph-cli (single binary: aph / aph.exe)</text>
+        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs  ·  watch.rs  ·  terminal.rs  ·  gate.rs (Trifecta + Stop)  ·  advisor.rs  ·  session.rs  ·  session_maint.rs</text>
+
+        <path d="M92 74 L210 130 M277 74 L300 130 M470 74 L440 130 M662 74 L550 130" stroke="#8C5826" stroke-width="2" fill="none"/>
+      </svg>
+      <table>
+        <thead><tr><th>Crate / 模块</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td><code>crates/aph-core</code></td><td>手写零依赖 JSON 解析/转义、<code>AgentKind</code>、<code>NormalizedEvent</code>、<code>PolicyDecision</code> 及三套线协议格式化。</td></tr>
+          <tr><td><code>crates/aph-policy</code></td><td>扁平/二级节 TOML 解析器与 <code>PolicyConfig</code>（覆盖身份、凭证、7 大科研域、网络、文件、审计）。</td></tr>
+          <tr><td><code>crates/aph-detector</code></td><td>规则评估引擎（<code>TAMPER-001/002</code>、<code>PRIV-001</code>、<code>FS-001</code>、<code>SECRET-001</code>、<code>RESEARCH-*</code>、<code>TRIFECTA</code> 三腿判别、泄密与供应链扫描）。</td></tr>
+          <tr><td><code>crates/aph-audit</code></td><td>本地最小化脱敏审计日志写入器（<code>audit.jsonl</code>）。</td></tr>
+          <tr><td><code>crates/aph-cli/src/watch.rs</code></td><td>伴随哨兵 <code>aph run</code> / <code>aph watch</code>、<code>OsLockGuard</code>、<code>ShadowVault</code>、<code>compare_conservation</code>。</td></tr>
+          <tr><td><code>session.rs</code> / <code>session_maint.rs</code></td><td>工具目录、进程匹配、快照与轮询，日志来源、泄露扫描及备份与恢复。</td></tr>
+          <tr><td><code>terminal.rs</code></td><td>共享 TermUi、Progress 与进度条，负责抑制面向脚本的控制字符。</td></tr>
+          <tr><td><code>advisor.rs</code></td><td>规则审计、规则文件模板和 Skills 扫描。</td></tr>
+          <tr><td><code>crates/aph-cli/src/gate.rs</code></td><td>会话级 <code>TRIFECTA-001</code> 升级门禁与 <code>aph gate-stop</code>（测试 + 守恒断言 + 轮次/时长封顶）。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="chapter" id="d3">
+      <h2>3. 线协议与新增 Agent 适配器</h2>
+      <table>
+        <thead><tr><th>协议模式</th><th>输出 JSON 形状</th><th>适用客户端</th></tr></thead>
+        <tbody>
+          <tr><td><code>claude-code</code></td><td><code>{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",...}}</code></td><td>Claude Code 及兼容宿主</td></tr>
+          <tr><td><code>antigravity</code></td><td><code>{"decision":"ask","reason":"..."}</code>（严格 camelCase，不套 <code>hookSpecificOutput</code>）</td><td>Antigravity (<code>hooks.json</code>)</td></tr>
+          <tr><td><code>standard</code></td><td><code>{"decision":"deny","rule_id":"...","category":"...","reason":"...","audit_id":"..."}</code></td><td>Codex / Grok Build / OpenCode / CodeWhale / 国产端</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="chapter" id="extend">
+      <h2>如何添加工具并验证</h2>
+      <p>只有本地日志时，先试 <a href="user-guide.html#monitor">自定义来源</a>。需要把工具纳入内置目录时，按照下面的顺序改动。以 Orca 为例。</p>
+      <ol>
+        <li>编辑 <code>crates/aph-core/src/lib.rs</code> 的 <code>agents!</code> 表。<code>Orca =&gt; "orca" | "orca-dev",</code> 生成枚举、解析器、标准输出名和清单项。避免同一别名指向两种工具。</li>
+        <li>检查 <code>session.rs → process_agent</code>，为包含空格的桌面名称增加精确映射。添加正例和相似名称反例，避免把通用解释器当作运行证据。</li>
+        <li>核对日志目录。只读路径放入 <code>observation_sources</code>。避免把配置目录、认证文件和仓库根目录加入扫描。用临时目录测试命中路径及应排除路径，确认 <code>clean</code> 的来源保持原范围。</li>
+        <li>需要原生 Hook 时才添加 <code>adapters/&lt;agent&gt;/</code> 模板并更新 <code>main.rs → cmd_install</code>。用真实宿主验证三种决策和异常输入。通用模板只说明桥接方式。</li>
+        <li>补充用户命令、默认路径和已知限制。检查一次性巡检、连续输出和无日志时的提示。</li>
+      </ol>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>cargo test -p aph-cli session
+cargo run -q -p aph-cli -- session --agent orca,orca-dev --watch 1 --count 2 --format json</pre></div>
+      <p>第二条命令应返回两行 JSON，每行只有一个规范名 <code>orca</code>，没有 ANSI 转义、源文件名或日志正文。若出现多个条目，先检查别名映射。若出现空列表，检查筛选参数和配置文件。</p>
+    </section>
+
+    <section class="chapter" id="d4">
+      <h2>4. 扩展检测规则与误报纪律</h2>
+      <p>在 <code>crates/aph-detector/src/lib.rs</code> 中新增规则时必须同时提交<strong>正例（应拦截）</strong>与<strong>负例（正常开发/科研不应误拦）</strong>。例如 <code>TAMPER-002</code>：</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>// 1. 只在 is_file_write 且路径匹配科研/数据集/笔记后缀或关键词时检查
+// 2. 命中 [removed for safety] / [sequence removed] / [redacted] 等静默抹除占位才 DENY
+// 3. 正常写入 {"id":"p1","sequence":"MKTVRQER..."} 必须返回 Allow</pre></div>
+      <div class="callout"><strong>审计铁律：</strong>新增规则的 <code>reason</code> 与 <code>reason_zh</code> 可以说明规则类型，但<strong>禁止</strong>拼接原始命令、文件路径里的私密内容或命中密钥原文。</div>
+    </section>
+
+    <section class="chapter" id="d5">
+      <h2>5. 哨兵内核（<code>crates/aph-cli/src/watch.rs</code>）</h2>
+      <ul>
+        <li><strong><code>TermUi</code>：</strong>基于 <code>std::io::IsTerminal</code> + <code>NO_COLOR</code> + <code>TERM=dumb</code> + <code>--no-color</code> 自动降级；<code>render_bar</code> 防护 <code>NaN</code>/越界浮点；<code>aph run</code> 在子进程独占 TTY 期间禁止输出连续 <code>\r</code> 刷新行，避免污染交互式 Agent UI。</li>
+        <li><strong><code>OsLockGuard</code>（RAII + 崩溃收据）：</strong>加锁前先把原权限（含 Unix mode、Windows readonly/strict_acl）写入 <code>~/.aph/locks/&lt;session&gt;.tsv</code>，<code>Drop</code> 时自动释放并删收据；强杀后靠 <code>aph watch --unlock-all</code> 恢复。</li>
+        <li><strong><code>ShadowVault</code> &amp; <code>Quarantine</code>：</strong>路径归一化处理 Windows <code>\\?\</code> 前缀与 macOS <code>/var → /private/var</code>；恢复时先留存“篡改样本”到 <code>~/.aph/quarantine/</code>，再写回影子副本并重算 FNV-1a64 校验。</li>
+        <li><strong>零注入原生弹窗：</strong>Windows PowerShell <code>MessageBox</code> 读取 <code>$env:APH_ALERT_TITLE</code> / <code>$env:APH_ALERT_BODY</code>，macOS <code>osascript</code> 读取 <code>system attribute</code>，避免将路径直接拼接进弹窗脚本。</li>
+      </ul>
+    </section>
+
+    <section class="chapter" id="d6">
+      <h2>6. 10 类安全测试矩阵与发布流水线</h2>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>cargo test --workspace                 # 运行全量单元测试（core/policy/detector/audit/cli）
+cargo build --release --workspace      # 启用 LTO + codegen-units=1 + strip
+./target/release/aph test --all        # 运行 10 类内置安全自检（含 TAMPER-002）
+./target/release/aph verify            # 校验策略与 Hook 文件 FNV-1a64 完整性</pre></div>
+      <p>跨平台构建与 GPG 签名发布详见仓库 <code>docs/BUILD-MATRIX.md</code> 与 <code>scripts/package-release.{ps1,sh}</code>、<code>scripts/collect-and-release.ps1</code>。每次发布均包含六大平台二进制、干净源码归档、<code>SHA256SUMS.txt</code> 及 GPG 签名 <code>SHA256SUMS.txt.asc</code>。</p>
+    </section>
+
+    <section class="chapter" id="d7">
+      <h2>7. 中美法双语许可合规与贡献规范</h2>
+      <div class="callout warn">
+        本项目采用 <strong><code>LicenseRef-APH-NC-NoClaude-1.0</code></strong>（<code>Cargo.toml</code> 使用 <code>license-file = "LICENSE"</code>）：
+        <ul>
+          <li>基于 <strong>PolyForm Noncommercial 1.0.0</strong> + <strong>LICENSE 第 2B 条 No-Claude 排除条款</strong> + 商业书面授权（<code>business@zimablueai.com</code>）。</li>
+          <li>机器可读声明同步维护在根目录 <code>robots.txt</code> 与 <code>TDM-RESERVATION.json</code>（涵盖 EU Directive 2019/790 Art. 4(3)、美国 <code>17 U.S.C. § 106</code> 与特拉华州法、中国《著作权法》第十/五十二/五十三条、《反不正当竞争法》第十二条、《生成式人工智能服务管理暂行办法》第七条及《民法典》第五百零六条强制保留）。</li>
+          <li>提交 PR 请确保 <code>git status</code> 不含 <code>target/</code> 或真实隐私样本；严禁提交地理位置伪造或合规绕过功能。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

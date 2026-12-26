@@ -76,7 +76,7 @@ case "$TARGET" in
 esac
 
 BUNDLE_NAME="aph-v${VERSION}-${PKG_OS}-${PKG_ARCH}"
-STAGE_DIR="${OUT_DIR}/${BUNDLE_NAME}"
+
 TAR_PATH="${OUT_DIR}/${BUNDLE_NAME}.tar.gz"
 SHA_PATH="${TAR_PATH}.sha256"
 
@@ -94,7 +94,9 @@ BUILT_BIN="${ROOT_DIR}/target/${TARGET}/release/aph"
 [ -f "$BUILT_BIN" ] || { echo "Error: missing built binary $BUILT_BIN" >&2; exit 1; }
 
 mkdir -p "$OUT_DIR"
-rm -rf "$STAGE_DIR"
+mkdir -p "$ROOT_DIR/target/package"
+STAGE_ROOT="$(mktemp -d "$ROOT_DIR/target/package/aph.XXXXXXXX")"
+STAGE_DIR="$STAGE_ROOT/$BUNDLE_NAME"
 mkdir -p "$STAGE_DIR/bin"
 cp "$BUILT_BIN" "$STAGE_DIR/bin/aph"
 chmod 755 "$STAGE_DIR/bin/aph"
@@ -102,14 +104,16 @@ chmod 755 "$STAGE_DIR/bin/aph"
 cp "$SCRIPT_DIR/deploy-binary.sh" "$STAGE_DIR/deploy.sh"
 chmod 755 "$STAGE_DIR/deploy.sh"
 
-for d in policies rules hooks adapters; do
+for d in policies rules hooks adapters docs; do
   if [ -d "$ROOT_DIR/$d" ]; then
     cp -R "$ROOT_DIR/$d" "$STAGE_DIR/$d"
   fi
 done
 find "$STAGE_DIR/hooks" -type f -name "*.sh" -exec chmod 755 {} \; 2>/dev/null || true
 
-for f in LICENSE COMMERCIAL-LICENSE.md NOTICE README.md; do
+mkdir -p "$STAGE_DIR/assets"
+cp "$ROOT_DIR/assets/aph-logo.svg" "$ROOT_DIR/assets/aph-architecture.svg" "$STAGE_DIR/assets/"
+for f in LICENSE COMMERCIAL-LICENSE.md NOTICE README.md README.en.md README.fr.md CONTRIBUTING.md robots.txt TDM-RESERVATION.json; do
   if [ -f "$ROOT_DIR/$f" ]; then
     cp "$ROOT_DIR/$f" "$STAGE_DIR/$f"
   fi
@@ -124,9 +128,7 @@ if [ "$PKG_OS" = "$HOST_OS" ] && [ "$PKG_ARCH" = "$HOST_ARCH" ]; then
   fi
 fi
 
-rm -f "$TAR_PATH"
-tar -C "$OUT_DIR" -czf "$TAR_PATH" "$BUNDLE_NAME"
-rm -rf "$STAGE_DIR"
+tar -C "$STAGE_ROOT" -czf "$TAR_PATH" "$BUNDLE_NAME"
 
 if command -v sha256sum >/dev/null 2>&1; then
   HASH="$(sha256sum "$TAR_PATH" | awk '{print tolower($1)}')"

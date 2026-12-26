@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH 用户手册 · APH</title>
+<link rel="icon" href="../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="guide.css">
+<script defer src="guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../assets/aph-logo.svg" alt="" width="36" height="36">APH 文档中心</a>
+    <nav class="navlinks" aria-label="文档">
+      <a href="index.html">命令生成器</a>
+      <a href="user-guide.html" class="active" aria-current="page">用户手册</a>
+      <a href="best-practices.html">实践指南</a>
+      <a href="developer-guide.html">开发文档</a>
+    </nav>
+    <nav class="languages" aria-label="语言">
+      <a lang="zh-CN" hreflang="zh-CN" href="user-guide.html" aria-current="true">中文</a>
+      <a lang="en" hreflang="en" href="en/user-guide.html">English</a>
+      <a lang="fr" hreflang="fr" href="fr/user-guide.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" id="toc-filter" type="search" aria-label="搜索章节和命令" placeholder="搜索章节和命令…">
+    <div id="results" role="status"></div>
+    <div class="toc-title">本页目录</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#monitor">只读巡检与持续刷新</a></li>
+      <li><a href="#ch1">1. 三分钟安装与体检</a></li>
+      <li><a href="#ch2">2. 接入客户端 Hook</a></li>
+      <li><a href="#ch3">3. 文件防静默篡改哨兵</a></li>
+      <li><a href="#ch4">4. 数据守恒与预算封顶</a></li>
+      <li><a href="#ch5">5. 策略配置与 7 大科研域</a></li>
+      <li><a href="#ch6">6. 会话泄密扫描与瘦身</a></li>
+      <li><a href="#ch7">7. 规则瘦身与供应链扫描</a></li>
+      <li><a href="#ch8">8. 审计、排障与中美法协议</a></li>
+    </ul>
+  </aside>
+
+  <main class="content">
+    <div class="doc-hero">
+      <h1>APH 用户手册</h1>
+      <p>首次使用请先<a href="#ch1">安装并检查环境</a>。想查看正在运行的工具，直接从只读巡检开始。想保护指定文件，请查看<a href="#ch3">文件哨兵</a>。</p>
+    </div>
+
+    <section class="chapter" id="monitor">
+      <h2>查看编程助手的活动</h2>
+      <p>已安装 APH 时，在任意终端运行下面的命令。无需先接入 Hook。第一次建议先看近 48 小时的记录。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --agent cursor,trae,qodor,orca,codewhale,deepseek-harness,opencode</pre></div>
+      <p><code>qodor</code> 与 <code>qoder</code> 指向同一项。也可用 <code>trae-cn</code>、<code>trae-solo</code>、<code>codew</code>、<code>cw</code>、<code>deepseek-tui</code> 和 <code>dsh</code>。多种写法会合并计数。</p>
+      <h3>持续查看</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --watch 5</pre></div>
+      <p>每轮结束后等 5 秒，按 <kbd>Ctrl+C</kbd> 停止巡检。省略工具名时，终端收起没有进程、日志目录或近期活动的工具。需要查看完整支持范围，运行 <code>aph session --list</code>。</p>
+      <table>
+        <thead><tr><th>结果</th><th>如何判断下一步</th></tr></thead>
+        <tbody>
+          <tr><td>发现进程</td><td>本机存在同名进程，可能包含多个窗口和子进程。要确认任务进度，请打开客户端。</td></tr>
+          <tr><td>近期写入</td><td>时间范围内有日志更新。客户端可能已退出，日志也可能来自后台维护。</td></tr>
+          <tr><td>暂无更新</td><td>找到了目录，时间范围内没有匹配日志。可试 <code>--hours 168</code> 查看最近一周。</td></tr>
+          <tr><td>暂无记录</td><td>没有匹配的进程或可用目录。用 <code>--list</code> 核对该工具是否仅支持进程名，再检查实际日志路径。</td></tr>
+          <tr><td>部分结果 / ?</td><td>问号表示系统进程列表不可用。部分结果可能来自采样、读取权限或遍历上限。可指定单个工具重试。</td></tr>
+        </tbody>
+      </table>
+      <p>每个工具最多统计最近 30 个匹配文件。显示的大小对应这些文件。只有 Codex 会从最近 5 个 JSONL 的尾部估算 Goal 和额度事件。Node 或 Python 托管的命令、短时间运行的 CLI 和云端任务可能无法通过进程名识别。</p>
+      <h3>只巡检 子模块对应的工具</h3>
+      <p>在包含 submodules 文件夹的目录中运行。先列出匹配项，再运行第二条命令。需要时把 ./submodules 换成实际路径。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --list --submodules "./submodules"</pre></div>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --submodules "./submodules" --watch 5</pre></div>
+      <p>APH 仅用一级目录名筛选已知工具，跳过隐藏目录和未识别的仓库。<code>CodeWhale</code> 与 <code>DeepSeek-TUI</code> 会合并。源码目录不会自动成为会话来源。增删子模块后需重新启动巡检。</p>
+      <h3>找不到日志时</h3>
+      <p>先在工具中确认日志存放位置。只想试一次时，用下面的命令，把路径换成自己的日志目录。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session scan --extra-dir "team-runner=D:/WorkLogs/runner" --agent team-runner --no-secrets</pre></div>
+      <p>长期使用时，在 <code>~/.aph/session-sources.toml</code> 加入下面的节，重启巡检并运行 <code>aph session --agent team-runner</code>。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>[source.team-runner]
+path = "D:/WorkLogs/runner"
+extensions = "jsonl,log,trace"</pre></div>
+      <div class="callout warn">自定义来源也会参与备份和清理范围计算。只填写日志专用子目录，避开用户主目录、源码仓库和凭证目录。新增的内置只读来源不会自动参与清理。</div>
+      <h3>给脚本或 CI 使用</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --agent orca,opencode --watch 5 --count 3 --format json</pre></div>
+      <p>每行是一份快照，第三轮结束后退出。详见<a href="developer-guide.html#monitor">字段说明</a>。只想去掉颜色和动态刷新效果，可加 <code>--no-color</code> 或设置 <code>NO_COLOR</code>。巡检期间不会停止客户端，也不会自动修改文件。</p>
+    </section>
+
+    <section class="chapter" id="ch1">
+      <h2>1. 三分钟安装与体检（Windows / macOS / Linux）</h2>
+      <p>安装器会把 <code>aph</code> 二进制、策略库 <code>policies/</code>、规则库 <code>rules/</code>、适配模板 <code>adapters/</code> 与离线 HTML 文档 <code>docs/</code> 同步至 <code>~/.aph/</code>，并自动写入用户 <code>PATH</code>。<strong>绝不会覆盖</strong>你已有的 <code>~/.claude/hooks/</code>、<code>audit.jsonl</code> 或 <code>state.toml</code>。</p>
+      <div class="tabs" data-tab-group="install">
+        <button class="tab-btn active" data-tab="win-inst">Windows (PowerShell)</button>
+        <button class="tab-btn" data-tab="mac-inst">macOS / Linux</button>
+        <button class="tab-btn" data-tab="bin-inst">免编译预构建包</button>
+      </div>
+      <div class="tab-panel active" data-tab-group="install" data-tab="win-inst">
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+# 新开任意终端验证：
+aph doctor
+aph status
+aph verify
+aph test --all
+aph docs --open</pre></div>
+      </div>
+      <div class="tab-panel" data-tab-group="install" data-tab="mac-inst">
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>bash ./scripts/install.sh
+source ~/.zshrc   # Linux bash 请改为 source ~/.bashrc
+aph doctor
+aph status
+aph verify
+aph test --all
+aph docs --open</pre></div>
+      </div>
+      <div class="tab-panel" data-tab-group="install" data-tab="bin-inst">
+        <p>解压与你的操作系统和处理器匹配的发行包。在解压目录运行随包提供的部署脚本，随后打开新终端。旧版发行包可能缺少持续巡检参数，用下面的命令确认。</p>
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session --help</pre></div>
+      </div>
+      <div class="callout ok"><strong>提示：</strong>随时在任意目录下运行 <code>aph docs --open</code>，即可用浏览器直接打开本套离线文档中心。</div>
+    </section>
+
+    <section class="chapter" id="ch2">
+      <h2>2. 接入客户端 Hook</h2>
+      <p>运行 <code>aph install --agent &lt;名称&gt;</code> 默认只做干跑预览并告诉你对应的适配器模板位置，不会擅自改写客户端配置。</p>
+      <div class="tabs" data-tab-group="agents">
+        <button class="tab-btn active" data-tab="ag-claude">Claude Code</button>
+        <button class="tab-btn" data-tab="ag-agy">Antigravity (agy)</button>
+        <button class="tab-btn" data-tab="ag-std">Codex / Grok / OpenCode / 国产</button>
+      </div>
+      <div class="tab-panel active" data-tab-group="agents" data-tab="ag-claude">
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "aph check --agent claude-code" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "aph sanitize --max-lines 80" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "aph gate-stop --from-stdin --max-turns 40" }] }
+    ]
+  }
+}</pre></div>
+      </div>
+      <div class="tab-panel" data-tab-group="agents" data-tab="ag-agy">
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>{
+  "hooks": {
+    "preToolUse": [
+      { "command": "aph check --agent antigravity --format antigravity" }
+    ],
+    "stop": [
+      { "command": "aph gate-stop --from-stdin --format antigravity --max-turns 40" }
+    ]
+  }
+}</pre></div>
+      </div>
+      <div class="tab-panel" data-tab-group="agents" data-tab="ag-std">
+        <p>先查看模板位置。客户端需要将事件 JSON 交给 <code>aph check</code>，并根据返回的决策处理工具调用。安装预览和本机巡检均不会启用拦截。</p>
+        <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph install --agent cursor
+aph install --agent orca
+aph install --agent opencode</pre></div>
+        <p>支持标准桥接的宿主可参考<a href="developer-guide.html#tour">最小事件</a>。把 <code>--agent</code> 后的名称换成实际工具即可。</p>
+      </div>
+      <div class="callout warn"><strong>兼容边界：</strong>Claude Code 与 Antigravity 协议已按各自规范对齐；Codex、Grok Build、OpenCode、CodeWhale 及各国产客户端请在当前版本上先实测 Hook 输出是否生效后再用于高敏感目录。</div>
+    </section>
+
+    <section class="chapter" id="ch3">
+      <h2>3. 文件防静默篡改哨兵（<code>aph run</code> / <code>aph watch</code>）</h2>
+      <p>针对「模型在“安全补全”中悄悄删掉蛋白质序列、清空 JSONL 字段、移走/撤销研究员笔记，却伪装一切正常」的痛点，APH v0.3 推出伴随式文件防篡改哨兵（借鉴 ZimaBlueAI/DoH 监控思路）：</p>
+      <ul>
+        <li><strong>事前硬锁（<code>--lock-ro</code>）</strong>：Windows 叠加 <code>attrib +R</code>（加 <code>--strict-acl</code> 可叠加 <code>icacls /deny</code>），macOS 叠加 <code>chflags uchg</code>（连 <code>rm -f</code>/<code>mv</code> 都会被内核拒掉），Linux 剥离写权限位。退出自动解锁，崩溃可运行 <code>aph watch --unlock-all</code>。</li>
+        <li><strong>影子保险库与秒级回滚（<code>--mode rollback</code>）</strong>：启动前将受保护文件快照至 <code>~/.aph/shadow/&lt;session&gt;/</code>，检出删除、移走、静默缩水、内容掏空时立刻将“问题版本”转存至 <code>~/.aph/quarantine/&lt;session&gt;/</code> 留证，并尝试从快照恢复原文件并校验 FNV-1a64。</li>
+        <li><strong>原生置顶弹窗警告</strong>：Windows MessageBox、macOS <code>osascript display alert</code>、Linux <code>zenity</code>/<code>notify-send</code>（全程经环境变量传参，路径无需拼入脚本；加 <code>--no-popup</code> 可静音）。</li>
+        <li><strong>友好终端动态界面（<code>TermUi</code>）</strong>：自动检测 TTY 与 <code>NO_COLOR</code>（可用 <code>--no-color</code> 关闭），展示快照进度条、影子库配额条、彩色圆角卡片、<code>aph watch</code> 实时 Braille 心跳状态行（<code>aph run</code> 在子 Agent 运行期间保持安静不干扰其 TUI）。</li>
+      </ul>
+
+      <div class="term-mock">
+<span class="t-green">  ✓ [████████████████████] 100% (12/12) 影子保险库就绪 / Shadow Vault Ready (1.84 MB)</span>
+<span class="t-blue">╭────────────────────────────────────────────────────────────────────╮</span>
+<span class="t-blue">│</span>  <span class="t-cyan">🛡 APH Watch 哨兵已就位 · 正在守护你的数据 / Sentinel Armed</span>  <span class="t-dim">(watch-...)</span>
+<span class="t-blue">│</span>  影子保险库 / Vault : <span class="t-blue">[██░░░░░░░░░░]</span> 1.84 / 256 MB (1%)
+<span class="t-blue">│</span>  受保护文件 / Guard : <span class="t-green">12</span> 个文件（跳过超大 0 个）
+<span class="t-blue">│</span>  OS 只读硬锁 / Lock : <span class="t-amber">3</span> 个文件  <span class="t-dim">(异常退出可跑 aph watch --unlock-all)</span>
+<span class="t-blue">│</span>  处置策略 / Mode    : 自动回滚并取证 / Rollback &amp; Quarantine
+<span class="t-blue">│</span>  删减容忍 / DropMax : 0.00%（哪怕少 1 条序列也立刻报警）
+<span class="t-blue">│</span>  弹窗警告 / Popup   : <span class="t-green">已开启 / ON (原生系统弹窗)</span>
+<span class="t-blue">╰────────────────────────────────────────────────────────────────────╯</span>
+  <span class="t-cyan">⠋</span> 守护中 · 运行 00:01:12 | 巡检 240 次 | 监控 12 文件 | <span class="t-green">全部完好 ✓</span>  <span class="t-dim">(Ctrl+C 停止)</span>
+      </div>
+
+      <h3>常用参数速查</h3>
+      <table>
+        <thead><tr><th>参数</th><th>默认值</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>--preset research</code></td><td>关闭</td><td>快捷开启科研模式：自动监控存在的数据目录（<code>data/datasets/sft/notes</code> 或 <code>.</code>）、<code>max-drop-pct=0</code>、<code>rollback</code>。</td></tr>
+          <tr><td><code>--guard &lt;path&gt;</code></td><td>未传时 <code>.</code></td><td>加入影子监控基线（可重复），支持 FASTA / JSONL / CSV / TSV / 通用文本记录数与空壳检测。</td></tr>
+          <tr><td><code>--lock-ro &lt;path&gt;</code></td><td>无</td><td>施加 OS 级只读/不可变硬锁，退出自动释放。</td></tr>
+          <tr><td><code>--mode alert|rollback|kill</code></td><td><code>rollback</code></td><td>仅告警、自动回滚并取证，或急停终止目标进程树并回滚（<code>--kill-on-tamper</code> 等效 <code>kill</code>）。</td></tr>
+          <tr><td><code>--max-drop-pct &lt;N&gt;</code></td><td><code>0.0</code></td><td>允许记录数下降百分比；<code>0</code> 表示哪怕少 1 条蛋白序列/样本也触发 <code>WATCH-002</code>。</td></tr>
+          <tr><td><code>--no-popup / --no-color</code></td><td>关闭</td><td>在无桌面服务器、CI 或脚本环境下关闭弹窗与 ANSI 颜色。</td></tr>
+          <tr><td><code>--unlock-all / --unlock &lt;id&gt;</code></td><td>—</td><td>进程被强杀后手动释放遗留在 <code>~/.aph/locks/</code> 中的只读锁记录。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="chapter" id="ch4">
+      <h2>4. 交付前数据守恒与预算封顶（<code>aph gate-stop</code>）</h2>
+      <p>将 <code>aph gate-stop</code> 配在 Agent 的 Stop Hook 上，可在 Agent 宣称“任务完成”前强制校验测试是否通过、输出数据是否守恒、是否超出轮次/时长上限：</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 支持 `::`（推荐）或兼容 Windows 盘符的单 `:` 分隔符
+aph gate-stop \
+  --from-stdin \
+  --verify-cmd "cargo test" \
+  --assert-conservation "data/raw_sft.jsonl::data/clean_sft.jsonl" \
+  --max-drop-pct 0 \
+  --max-turns 40 \
+  --max-hours 4</pre></div>
+      <p>一旦目标文件缺失、记录数下降超过 <code>--max-drop-pct</code>，或出现空序列/<code>[removed for safety]</code> 掏空条目（<code>hollow_count</code> 增加），会返回 <code>{"decision":"block"}</code> 阻止 Agent 静默交差。</p>
+    </section>
+
+    <section class="chapter" id="ch5">
+      <h2>5. 策略切换与 7 大涉密学科防护</h2>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph profile use research    # default | commercial | research | strict</pre></div>
+      <ul>
+        <li><strong>生物与临床</strong>：<code>.fastq/.vcf/.bam/.cram</code>、基因测序、患者病历、临床原始数据。</li>
+        <li><strong>国防科技与出口管制</strong>：<code>ITAR</code>、<code>ECCN</code>、<code>MIL-STD</code>、<code>GJB-</code>、雷达/制导/电子对抗、涉密等级标。</li>
+        <li><strong>先进制造与 EDA</strong>：<code>.gds/.gdsii/.oas/.spef</code>、PDK/DRC/LVS、光刻良率、精密 CAD/CAM（<code>.step/.stp/.iges</code>）。</li>
+        <li><strong>地理信息位置（GIS）</strong>：<code>.shp/.geojson/.geotiff/.laz/.gpkg</code>、<code>CGCS2000</code>、高精度坐标（只报位置不回显原文）。</li>
+        <li><strong>物理与核仿真</strong>：<code>.mcnp/.openmc/.mph</code>、Geant4、中子输运、等离子体/托卡马克、量子版图。</li>
+        <li><strong>化学与材料配方</strong>：<code>.mol2/.cif/.gjf/.vasp</code>、<code>POSCAR</code>、合成路线、催化剂与含能材料。</li>
+        <li><strong>数学与核心算法</strong>：未公开证明、<code>cryptanalysis</code>、格密码陷门、量化因子与专用求解器。</li>
+      </ul>
+      <p>此外，v0.3 新增 <strong><code>TAMPER-002</code></strong>（拦截向科研数据/数据集/笔记文件写入 <code>[removed for safety]</code>、<code>[sequence removed]</code> 等静默抹除占位符），并把 <code>write_file</code>/<code>edit_file</code> 对原始基因/患者数据的直接覆写纳入拦截。</p>
+    </section>
+
+    <section class="chapter" id="ch6">
+      <h2>6. 多 Agent 会话泄密扫描、归档与瘦身（<code>aph session</code>）</h2>
+      <p>先统计文件占用。只想看体积时，保留 <code>--no-secrets</code>。去掉它会额外读取日志并检查风险，前几条记录可能包含完整本机路径。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session scan --agent cursor,trae,opencode --no-secrets --top 5</pre></div>
+      <p>单独检查高风险内容。默认对超过 8 MiB 的文件采样头尾，检查预算为 15 秒。如果看到“部分结果”，可缩小范围或加 <code>--deep-scan</code> 全文读取，目录遍历上限仍然有效。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session leaks --agent codewhale,deepseek-harness --min-severity high</pre></div>
+      <h3>预览维护计划</h3>
+      <p>下面的三条命令分别预览备份、瘦身、恢复。按需单独运行。恢复时要指定已经包含 <code>manifest.json</code> 的备份目录。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph session backup --to ./aph-backup --redact-backup
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4
+aph session restore --from ./aph-backup</pre></div>
+      <div class="callout warn">加 <code>--apply</code> 才会执行相应维护计划。瘦身会修改原始日志。脱敏备份只能恢复脱敏后的内容。先核对保留条件、目录和实际可恢复的内容。</div>
+    </section>
+
+    <section class="chapter" id="ch7">
+      <h2>7. 规则瘦身、供应链扫描与省 Token 截断</h2>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph rules-audit --include-global          # 找出旧规则膨胀、全大写口号与应卸载到 Hook 的禁令
+aph rules-init --target agents            # 生成 <=55 行高杠杆规则模板（GOAL/CONTEXT/BOUNDARY/VERIFY）
+aph skill-scan --include-global           # 扫描 Skills/MCP 中的注入、管道执行与未锁版本 npx -y
+aph sanitize --max-lines 80               # PostToolUse 密钥脱敏 + 头/错误/尾省 Token 截断</pre></div>
+    </section>
+
+    <section class="chapter" id="ch8">
+      <h2>8. 审计日志、常见问题与中美法双语协议</h2>
+      <h3>常见问题 FAQ</h3>
+      <ul>
+        <li><strong>误删保护被拦截怎么办？</strong> 将文件 <code>mv</code> / <code>Move-Item</code> 到归档目录代替硬删。APH 不再信任任何 Agent 可自行生成的授权字符串（如旧版 <code>RM-AUTHORIZED</code>）。</li>
+        <li><strong><code>aph run</code> 异常断电留下只读锁？</strong> 直接运行 <code>aph watch --unlock-all</code>，APH 会读取 <code>~/.aph/locks/*.tsv</code> 收据自动恢复权限与 ACL。</li>
+        <li><strong>审计日志会泄露我的密钥吗？</strong> 默认 <code>store_raw_commands = false</code>、<code>store_raw_payloads = false</code>，仅记录时间戳、规则编号、工具名与裁决。</li>
+      </ul>
+      <h3>协议说明：<code>LicenseRef-APH-NC-NoClaude-1.0</code>（中英双语 · 中美法）</h3>
+      <div class="callout warn">
+        <strong>非商业免费 + 禁止 Anthropic/Claude 排除条款 + 商业书面授权：</strong>
+        <ul>
+          <li><strong>非排除方非商业使用</strong>：遵循 <strong>PolyForm Noncommercial 1.0.0</strong> 与 <strong>LICENSE 第 2B 条</strong>（排除 Anthropic, PBC 及其 <code>Claude</code>、<code>Claude Code</code>、<code>ClaudeBot</code>、<code>Claude-Web</code>、<code>Claude-User</code>、<code>Claude-SearchBot</code>、<code>anthropic-ai</code> 等，并声明 EU DSM 2019/790 Art. 4(3) TDM Opt-Out）。</li>
+          <li><strong>★ 独立用户工具选择权豁免（Section 2B(d)）</strong>：不限制普通独立用户（或商业授权用户）在本地运行 APH 来监控、防护和审计自己使用的 Claude Code 会话。</li>
+          <li><strong>中美双法域 Statutory Alignment（Section 2B(f) / 第 4 &amp; 5 条）</strong>：美国法衔接 <code>17 U.S.C. § 106</code>、<code>UCC § 2-316</code> 与特拉华州法；中国法衔接《著作权法》第十/五十二/五十三条、《反不正当竞争法》第十二条、《生成式人工智能服务管理暂行办法》第七条及《民法典》第五百零六条强制保留。</li>
+          <li><strong>商业授权联系</strong>：<code>business@zimablueai.com</code>（支持中国大陆 PRC 文本与美国 Delaware 文本）。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

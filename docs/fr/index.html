@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Générateur de commandes · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">Documentation APH</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html" class="active" aria-current="page">Commandes</a>
+      <a href="user-guide.html">Guide utilisateur</a>
+      <a href="best-practices.html">Bonnes pratiques</a>
+      <a href="developer-guide.html">Développement</a>
+    </nav>
+    <nav class="languages" aria-label="Langue">
+      <a lang="zh-CN" hreflang="zh-CN" href="../index.html">中文</a>
+      <a lang="en" hreflang="en" href="../en/index.html">English</a>
+      <a lang="fr" hreflang="fr" href="index.html" aria-current="true">Français</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <section class="hero">
+    <div>
+      <h1>Suivre les assistants de code sur ce poste</h1>
+      <p>Consultez les processus en cours et les journaux récemment modifiés. Les guides expliquent comment protéger vos fichiers et vérifier les appels d’outils avant leur exécution.</p>
+      <div class="shortcuts">
+        <a href="user-guide.html#ch1">Installer APH</a>
+        <a href="user-guide.html#monitor">Interpréter les résultats</a>
+        <a href="developer-guide.html#tour">Compiler les sources</a>
+      </div>
+    </div>
+    <img src="../../assets/aph-logo.svg" alt="" width="158" height="158">
+  </section>
+  <section class="section" id="builder">
+    <h2>Générer une commande</h2>
+    <div class="builder">
+      <div class="builder-controls">
+        <div>
+          <label for="sel-os">Système d’exploitation</label>
+          <select id="sel-os">
+            <option value="win">Windows · PowerShell</option>
+            <option value="mac">macOS · zsh</option>
+            <option value="linux">Linux · bash</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-agent">Outil</label>
+          <select id="sel-agent">
+            <option value="all">Tous les outils</option>
+            <option value="focus">Sept outils courants</option>
+            <option value="cursor">Cursor</option>
+            <option value="trae">TRAE</option>
+            <option value="qoder">Qoder / Qodor</option>
+            <option value="orca">Orca</option>
+            <option value="codewhale">CodeWhale</option>
+            <option value="deepseek-harness">DeepSeek Harness</option>
+            <option value="opencode">OpenCode</option>
+            <option value="codex">Codex</option>
+            <option value="claude-code">Claude Code</option>
+            <option value="antigravity">Antigravity</option>
+            <option value="grok-build">Grok Build</option>
+            <option value="gemini-cli">Gemini CLI</option>
+            <option value="pi">Pi</option>
+            <option value="hermes-agent">Hermes Agent</option>
+            <option value="openclaw">OpenClaw</option>
+          </select>
+        </div>
+        <div>
+          <label for="sel-scene">Action</label>
+          <select id="sel-scene">
+            <option value="snapshot">Examiner les dernières 48 heures</option>
+            <option value="monitor">Actualiser toutes les 5 secondes</option>
+            <option value="submodules">Surveiller les outils par sous-module</option>
+            <option value="json">Produire trois relevés JSON</option>
+            <option value="scan">Mesurer le volume des journaux</option>
+            <option value="session-clean">Détecter les fuites et simuler la réduction</option>
+            <option value="research-run">Lancer un outil avec protection des fichiers</option>
+            <option value="watch-only">Surveiller un dossier séparément</option>
+            <option value="gate-stop">Vérifier les résultats et le nombre de tours</option>
+            <option value="token-save">Évaluer la longueur des règles</option>
+            <option value="skill-audit">Analyser les skills et la configuration MCP</option>
+            <option value="install">Installer APH depuis les sources</option>
+          </select>
+        </div>
+      </div>
+      <div class="code-wrap">
+        <button class="copy-btn">Copier</button>
+        <pre id="builder-out" aria-live="polite">aph session --agent all --hours 48</pre>
+      </div>
+      <div class="builder-note" id="builder-note"></div>
+      <noscript>Copiez la commande par défaut ou consultez le guide utilisateur. Activez JavaScript pour changer les options.</noscript>
+    </div>
+  </section>
+  <section class="section">
+    <h2>Guides par tâche</h2>
+    <dl class="routes">
+      <dt><a href="user-guide.html#monitor">Configurer la surveillance</a></dt><dd>Vérifiez les alias, ajoutez un dossier de journaux et trouvez la cause d’un relevé vide.</dd>
+      <dt><a href="user-guide.html#ch2">Configurer les hooks</a></dt><dd>Examinez les modèles d’adaptateur et vérifiez que le client autorise, demande confirmation ou bloque selon la décision reçue.</dd>
+      <dt><a href="best-practices.html">Protéger les fichiers</a></dt><dd>Choisissez entre alerte et restauration, simulez l’archivage ou <a href="best-practices.html#cheat">imprimez l’aide-mémoire</a>.</dd>
+      <dt><a href="developer-guide.html#monitor">Ajouter un outil</a></dt><dd>Suivez les appels en Rust, consultez les champs JSON et testez la détection des outils.</dd>
+    </dl>
+  </section>
+  <section class="section">
+    <h2>Portée de la protection</h2>
+    <p>La surveillance indique l’activité locale. Pour bloquer un appel, le client doit transmettre l’événement et appliquer la décision. APH vérifie périodiquement les fichiers de référence et utilise les copies initiales pour les restaurer. Configurez l’isolation du système pour limiter l’accès au réseau ou aux ressources.</p>
+  </section>
+  <footer class="footer">APH · Agent Privacy Hooks v0.3.0　/　ZimaBlueAI　/　<a href="developer-guide.html#d7">Licence et contributions</a></footer>
+</main>
+<script src="../builder.js"></script>
+</body>
+</html>

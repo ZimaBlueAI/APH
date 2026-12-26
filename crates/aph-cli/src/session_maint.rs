@@ -1,6 +1,7 @@
 //! Multi-agent session discovery, privacy/secret leak alerting, backup, prune/slim, and restore.
 //! Pure Safe Rust (#![forbid(unsafe_code)]), zero external crates, fail-safe dry-run by default.
 
+use crate::terminal::{Progress, TermUi};
 use aph_core::{json_escape, parse_json, JsonValue};
 use aph_detector::{sanitize_tool_output, scan_text_for_leaks, LeakFinding, LeakSeverity};
 use aph_policy::parse_simple_toml;
@@ -20,10 +21,10 @@ const LEAK_TAIL_BYTES: u64 = 6 * 1024 * 1024;
 const LEAK_TIME_BUDGET: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
-struct SourceDef {
-    agent: String,
-    root: PathBuf,
-    extensions: Option<Vec<String>>,
+pub(super) struct SourceDef {
+    pub agent: String,
+    pub root: PathBuf,
+    pub extensions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -79,6 +80,7 @@ impl CleanMode {
 }
 
 struct CommonOpts {
+    observation: bool,
     agent_filter: Option<BTreeSet<String>>,
     extra_dirs: Vec<(Option<String>, PathBuf)>,
     ext_override: Option<Vec<String>>,
@@ -88,6 +90,7 @@ struct CommonOpts {
 impl CommonOpts {
     fn new() -> Self {
         Self {
+            observation: false,
             agent_filter: None,
             extra_dirs: Vec::new(),
             ext_override: None,
@@ -118,7 +121,11 @@ pub fn run_subcommand(sub: &str, args: &[String], home: &Path) -> Result<(), Str
 
 pub fn print_session_maint_help() {
     println!(
-        "APH Session Maintenance & Leak Scanner / 多 Agent 会话备份、瘦身清理与泄密扫描\n\
+        "APH Session  ·  会话巡检与维护\n\
+         \x20 aph session --list [--submodules DIR]   查看内置工具和自定义来源，可按一级子模块筛选\n\
+         \x20 aph session [--agent all|cursor,trae,qoder,orca] [--hours 48] [--submodules DIR]\n\
+         \x20             [--watch 秒数] [--count 次数] [--format text|json|antigravity] [--no-color]\n\
+         \x20 默认只读巡检一次。--watch 5 每轮结束后等 5 秒，Ctrl+C 停止。json 每轮输出一行。\n\
          用法 / Usage:\n\
          \x20 aph session scan [--agent all|csv] [--extra-dir lbl=path] [--top 15] [--no-secrets] [--deep-scan]\n\
          \x20                                   扫描各 Agent 会话体积分布，并提示潜在隐私/密钥泄露\n\
@@ -132,7 +139,7 @@ pub fn print_session_maint_help() {
          \x20                                   先备份再删除或尾部瘦身（默认干跑 + 15 分钟活跃保护）\n\
          \x20 aph session restore --from DIR [--only-match STR] [--overwrite] [--apply]\n\
          \x20                                   按 manifest.json 校验 FNV-1a64 后恢复备份（默认干跑）\n\
-         自定义 Agent 目录配置文件 / Custom source config: ~/.aph/session-sources.toml"
+         scan 和 leaks 支持 --no-color。自定义日志目录见 ~/.aph/session-sources.toml"
     );
 }
 
@@ -155,27 +162,7 @@ fn parse_agent_filter(raw: &str, filter: &mut Option<BTreeSet<String>>) {
     }
     let set = filter.get_or_insert_with(BTreeSet::new);
     for part in norm.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let mapped = match part {
-            "claude" => "claude-code",
-            "agy" => "antigravity",
-            "gemini" => "gemini-cli",
-            "roo" => "roo-code",
-            "cw" | "codewhale" | "code-whale" => "codewhale",
-            "grok" | "grok-build" | "grok_build" | "grokbot" => "grok-build",
-            "deepseek" | "dsh" | "deepseek-harness" => "deepseek-harness",
-            "wb" | "workbuddy" => "workbuddy",
-            "cb" | "codebuddy" => "codebuddy",
-            "trae" | "trae-solo" | "trae-cn" => "trae",
-            "qoder" | "qoder-cn" => "qoder",
-            "kimi" | "kimi-work" | "kimi-desktop" | "kimi-code" => "kimi",
-            "doubao" | "doubao-work" => "doubao",
-            "qwen" | "qwen-code" | "lingma" => "qwen-code",
-            "minimax" | "minimax-code" => "minimax",
-            "iflow" => "iflow",
-            "openclaw" => "openclaw",
-            other => other,
-        };
-        set.insert(mapped.to_string());
+        set.insert(canonical_agent(part));
     }
 }
 
@@ -408,6 +395,82 @@ fn builtin_sources(home: &Path) -> Vec<SourceDef> {
     defs
 }
 
+// The additional paths are for observation only. Do not feed them to
+// backup/clean, even when those commands select "all".
+pub(super) fn observation_sources(home: &Path) -> Result<Vec<SourceDef>, String> {
+    let mut defs = builtin_sources(home);
+    // The application data root can also contain auth.json, repos and databases.
+    let mut data = platform_local_data_roots(home);
+    defs.retain(|s| s.agent != "opencode" || !data.iter().any(|p| s.root == p.join("opencode")));
+    data.push(home.join(".local/share"));
+    if is_real_home(home) {
+        if let Some(root) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            data.push(PathBuf::from(root));
+        }
+    }
+    let mut push = |agent: &str, root: PathBuf| {
+        defs.push(SourceDef { agent: agent.into(), root, extensions: None });
+    };
+    for base in data {
+        for rel in ["log", "logs", "storage/session", "storage/message", "storage/part"] {
+            push("opencode", base.join("opencode").join(rel));
+        }
+    }
+    for base in platform_config_roots(home) {
+        for rel in ["Orca/logs", "Orca/sessions", "Orca/terminal-history", "orca/logs", "orca/sessions", "orca/terminal-history"] {
+            push("orca", base.join(rel));
+        }
+        push("opencode", base.join("OpenCode/logs"));
+        push("qoder", base.join("Qoder CN/logs"));
+    }
+    if cfg!(target_os = "macos") {
+        push("orca", home.join("Library/Logs/Orca"));
+    }
+    for local in platform_local_data_roots(home) {
+        push("hermes-agent", local.join("hermes/logs"));
+        push("hermes-agent", local.join("hermes/sessions"));
+    }
+    // Walk only transcript directories below Cursor's project folders.
+    push("cursor", home.join(".cursor/projects"));
+    push("pi", home.join(".pi/agent/sessions"));
+    push("nanobot", home.join(".nanobot/workspace/sessions"));
+    push("openclaw", home.join(".openclaw/agents"));
+    for (agent, dir) in [
+        ("cursor", ".cursor"), ("trae", ".trae"), ("trae", ".trae-cn"),
+        ("qoder", ".qoder"), ("qoder", ".qoder-cn"), ("orca", ".orca"),
+        ("deepseek-harness", ".deepseek"), ("codewhale", ".codewhale"),
+        ("deepseek-reasonix", ".reasonix"), ("jcode", ".jcode"),
+        ("forgecode", ".forge"), ("forgecode", "forge"), ("prime-agent", ".prime-agent"),
+        ("openharness", ".openharness"), ("openhands", ".openhands"),
+        ("openclaude", ".openclaude"), ("hermes-agent", ".hermes"),
+        ("happier", ".happier"), ("openclacky", ".openclacky"),
+        ("openwork", ".openwork"), ("octo-cli", ".octo"), ("octos", ".octos"),
+        ("ironclaw", ".ironclaw"), ("zeroclaw", ".zeroclaw"), ("picoclaw", ".picoclaw"),
+        ("openfang", ".openfang"), ("nanobot", ".nanobot"), ("agent-orchestrator", ".agent-orchestrator"),
+        ("opencli", ".opencli"), ("teamai-cli", ".teamai"), ("lark-cli", ".lark-cli"),
+        ("agent-browser", ".agent-browser"), ("gstack", ".gstack"),
+    ] {
+        for leaf in ["logs", "sessions"] {
+            push(agent, home.join(dir).join(leaf));
+        }
+    }
+    let (_, custom) = load_custom_config(home)?;
+    for mut src in custom {
+        src.agent = canonical_agent(&src.agent);
+        defs.push(src);
+    }
+    let mut seen = BTreeSet::new();
+    defs.retain(|s| seen.insert((s.agent.clone(), s.root.clone())));
+    Ok(defs)
+}
+
+pub(super) fn canonical_agent(value: &str) -> String {
+    match aph_core::AgentKind::parse(value) {
+        Ok(agent) if agent != aph_core::AgentKind::Generic => agent.as_str().to_owned(),
+        _ => value.trim().to_ascii_lowercase(),
+    }
+}
+
 fn is_real_home(home: &Path) -> bool {
     let real_home = env::var_os("HOME")
         .or_else(|| env::var_os("USERPROFILE"))
@@ -437,7 +500,7 @@ fn platform_local_data_roots(home: &Path) -> Vec<PathBuf> {
 }
 
 pub fn detected_agent_names(home: &Path) -> Vec<String> {
-    let opts = CommonOpts::new();
+    let opts = CommonOpts { observation: true, ..CommonOpts::new() };
     let Ok((_, sources)) = assemble_sources(home, &opts) else {
         return Vec::new();
     };
@@ -465,16 +528,21 @@ fn platform_config_roots(home: &Path) -> Vec<PathBuf> {
 }
 
 fn assemble_sources(home: &Path, opts: &CommonOpts) -> Result<(MaintDefaults, Vec<SourceDef>), String> {
-    let (defaults, custom) = load_custom_config(home)?;
-    let mut all = builtin_sources(home);
-    all.extend(custom);
+    let (defaults, mut all) = if opts.observation {
+        (MaintDefaults::default(), observation_sources(home)?)
+    } else {
+        let (defaults, custom) = load_custom_config(home)?;
+        let mut sources = builtin_sources(home);
+        sources.extend(custom);
+        (defaults, sources)
+    };
 
     for (idx, (label_opt, path)) in opts.extra_dirs.iter().enumerate() {
         let label = label_opt
             .clone()
             .unwrap_or_else(|| format!("custom-{}", idx + 1));
         all.push(SourceDef {
-            agent: label,
+            agent: if opts.observation { canonical_agent(&label) } else { label },
             root: path.clone(),
             extensions: None,
         });
@@ -499,75 +567,106 @@ fn assemble_sources(home: &Path, opts: &CommonOpts) -> Result<(MaintDefaults, Ve
     Ok((defaults, filtered))
 }
 
-fn discover_files(sources: &[SourceDef], opts: &CommonOpts) -> (Vec<DiscoveredFile>, bool) {
-    let mut out = Vec::new();
-    let mut any_partial = false;
-
-    for src in sources {
-        let allowed_exts: Option<Vec<String>> = if opts.all_files {
-            None
-        } else if let Some(ref o) = opts.ext_override {
-            Some(o.clone())
-        } else if let Some(ref se) = src.extensions {
-            Some(se.clone())
-        } else {
-            Some(DEFAULT_EXTS.iter().map(|s| s.to_string()).collect())
-        };
-
-        let mut stack = vec![(src.root.clone(), 0usize)];
-        let mut visited = 0usize;
-        while let Some((dir, depth)) = stack.pop() {
-            if visited >= MAX_WALK_ENTRIES {
-                any_partial = true;
-                break;
+// Metadata traversal shared by session snapshots and maintenance. Budget is
+// checked within each directory as a single log directory can be very large.
+pub(super) fn walk(
+    src: &SourceDef,
+    extensions: Option<&[String]>,
+    remaining: &mut usize,
+    deadline: Option<Instant>,
+    max_depth: usize,
+    mut visit: impl FnMut(PathBuf, SystemTime, u64),
+) -> bool {
+    let subtree = if src.root.ends_with(".cursor/projects") {
+        Some("agent-transcripts")
+    } else if src.root.ends_with(".openclaw/agents") {
+        Some("sessions")
+    } else {
+        None
+    };
+    let mut partial = false;
+    let mut stack = vec![(src.root.clone(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if *remaining == 0 || deadline.is_some_and(|dl| Instant::now() >= dl) {
+            return true;
+        }
+        let Ok(meta) = fs::symlink_metadata(&dir) else { partial = true; continue };
+        if !meta.is_dir() || is_link(&meta) {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { partial = true; continue };
+        for item in rd {
+            if *remaining == 0 || deadline.is_some_and(|dl| Instant::now() >= dl) {
+                return true;
             }
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
-            for entry in rd.flatten() {
-                visited += 1;
-                if visited >= MAX_WALK_ENTRIES {
-                    any_partial = true;
-                    break;
-                }
-                let Ok(ft) = entry.file_type() else { continue };
-                if ft.is_symlink() {
+            *remaining -= 1;
+            let Ok(entry) = item else { partial = true; continue };
+            let Ok(ft) = entry.file_type() else { partial = true; continue };
+            if ft.is_symlink() { continue; }
+            let path = entry.path();
+            if ft.is_dir() {
+                if depth == 1 && subtree.is_some_and(|name| entry.file_name() != name) {
                     continue;
                 }
-                let p = entry.path();
-                if ft.is_dir() {
-                    if depth < MAX_WALK_DEPTH {
-                        stack.push((p, depth + 1));
-                    }
-                } else if ft.is_file() {
-                    if let Some(ref exts) = allowed_exts {
-                        let ext = p
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .map(|s| s.to_ascii_lowercase())
-                            .unwrap_or_default();
-                        if !exts.iter().any(|x| x == &ext) {
-                            continue;
-                        }
-                    }
-                    let Ok(md) = entry.metadata() else { continue };
-                    let modified = md.modified().unwrap_or(UNIX_EPOCH);
-                    let rel_path = p.strip_prefix(&src.root).unwrap_or(p.as_path()).to_path_buf();
-                    out.push(DiscoveredFile {
-                        agent: src.agent.clone(),
-                        source_root: src.root.clone(),
-                        rel_path,
-                        full_path: p,
-                        size: md.len(),
-                        modified,
-                    });
+                if depth < max_depth {
+                    stack.push((path, depth + 1));
+                } else {
+                    partial = true;
                 }
+            } else if ft.is_file() && (subtree.is_none() || depth >= 2) {
+                if let Some(exts) = extensions {
+                    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+                    if !exts.iter().any(|x| x.eq_ignore_ascii_case(ext)) { continue; }
+                }
+                let Ok(md) = entry.metadata() else { partial = true; continue };
+                if is_link(&md) { continue; }
+                let Ok(modified) = md.modified() else { partial = true; continue };
+                visit(path, modified, md.len());
             }
         }
     }
+    partial
+}
 
+pub(super) fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 { return true; } // reparse point, including junctions
+    }
+    meta.is_symlink()
+}
+
+fn discover_files(sources: &[SourceDef], opts: &CommonOpts) -> (Vec<DiscoveredFile>, bool) {
+    let mut out = Vec::new();
+    let mut any_partial = false;
+    let defaults = default_extensions();
+    for src in sources {
+        let allowed = if opts.all_files {
+            None
+        } else {
+            Some(opts.ext_override.as_deref().or(src.extensions.as_deref()).unwrap_or(&defaults))
+        };
+        let mut remaining = MAX_WALK_ENTRIES;
+        any_partial |= walk(src, allowed, &mut remaining, None, MAX_WALK_DEPTH, |path, modified, size| {
+            out.push(DiscoveredFile {
+                agent: src.agent.clone(),
+                source_root: src.root.clone(),
+                rel_path: path.strip_prefix(&src.root).unwrap_or(&path).to_path_buf(),
+                full_path: path,
+                size,
+                modified,
+            });
+        });
+    }
     (out, any_partial)
 }
 
-fn fmt_bytes(b: u64) -> String {
+pub(super) fn default_extensions() -> Vec<String> {
+    DEFAULT_EXTS.iter().map(|s| s.to_string()).collect()
+}
+
+pub(super) fn fmt_bytes(b: u64) -> String {
     if b >= 1_073_741_824 {
         format!("{:.2} GB", b as f64 / 1_073_741_824.0)
     } else if b >= 1_048_576 {
@@ -679,7 +778,6 @@ fn summarize_findings_compact(findings: &[LeakFinding]) -> String {
 fn print_leak_alerts(
     results: &[(DiscoveredFile, FileScanResult)],
     min_sev: LeakSeverity,
-    timed_out: bool,
 ) {
     let mut hits: Vec<(&DiscoveredFile, &FileScanResult)> = results
         .iter()
@@ -727,13 +825,67 @@ fn print_leak_alerts(
         println!("    1. 切勿将含 [⚠ CRITICAL/HIGH] 的原始会话日志打包、外发或贴入公开 Issue；若私钥/Token 已进入日志，请立即轮换凭证。");
         println!("    2. 仅保留脱敏归档：aph session clean --only-leaks --redact-backup --mode prune [--apply]");
     }
-    if timed_out || results.iter().any(|(_, r)| r.partial) {
+    if results.iter().any(|(_, r)| r.partial) {
         println!("  说明 / Note: 超过 {} 的大文件默认采样头尾（前2MB+后6MB），加 --deep-scan 可做全文件流式全量扫描。", fmt_bytes(LEAK_SCAN_BUDGET_BYTES));
+    }
+}
+
+struct LeakBatch {
+    results: Vec<(DiscoveredFile, FileScanResult)>,
+    scanned: usize,
+    unreadable: usize,
+    timed_out: bool,
+}
+
+fn scan_logs(mut files: Vec<DiscoveredFile>, deep: bool, ui: TermUi) -> LeakBatch {
+    let deadline = (!deep).then(|| Instant::now() + LEAK_TIME_BUDGET);
+    let mut batch = LeakBatch { results: Vec::new(), scanned: 0, unreadable: 0, timed_out: false };
+    files.sort_by_key(|f| std::cmp::Reverse(f.modified));
+    let mut progress = Progress::new(ui, "检查日志", files.len());
+    for df in files {
+        if deadline.is_some_and(|dl| Instant::now() >= dl) {
+            batch.timed_out = true;
+            break;
+        }
+        match scan_file_for_leaks(&df.full_path, deep, LEAK_SCAN_BUDGET_BYTES) {
+            Ok(res) => {
+                batch.scanned += 1;
+                if res.partial || !res.findings.is_empty() {
+                    batch.results.push((df, res));
+                }
+            }
+            Err(_) => batch.unreadable += 1,
+        }
+        progress.show(batch.scanned + batch.unreadable);
+    }
+    batch
+}
+
+fn report_coverage(batch: &LeakBatch, min_sev: LeakSeverity, ui: TermUi) {
+    if batch.unreadable > 0 {
+        println!("  {} {} 份日志无法读取。请核对文件权限。", ui.amber("部分结果"), batch.unreadable);
+    }
+    if batch.timed_out {
+        println!("  {} 已达到 15 秒检查预算，可缩小 --agent 范围或使用 --deep-scan。", ui.amber("部分结果"));
+    }
+    if batch.scanned > 0 {
+        print_leak_alerts(&batch.results, min_sev);
+    }
+}
+
+fn scan_hint(empty: bool, partial: bool, ui: TermUi) {
+    if empty {
+        println!("  {} 试试 aph session --list 核对工具名，或用 --extra-dir 名称=路径 指定日志目录。", ui.amber("未找到匹配的日志。"));
+    }
+    if partial {
+        println!("  {} 有目录无法访问，或遍历达到深度或条目上限。", ui.amber("部分结果"));
     }
 }
 
 fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
     let mut opts = CommonOpts::new();
+    opts.observation = true;
+    let mut plain = false;
     let mut top: usize = 15;
     let mut scan_secrets = true;
     let mut deep_scan = false;
@@ -741,6 +893,7 @@ fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--no-color" => { plain = true; i += 1; }
             "--agent" if i + 1 < args.len() => {
                 parse_agent_filter(&args[i + 1], &mut opts.agent_filter);
                 i += 2;
@@ -774,6 +927,7 @@ fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
     }
 
     let (_, sources) = assemble_sources(home, &opts)?;
+    let ui = TermUi::interactive(plain);
     let (mut files, walk_partial) = discover_files(&sources, &opts);
     let now = SystemTime::now();
 
@@ -786,7 +940,7 @@ fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
         total_bytes += f.size;
     }
 
-    println!("APH Session Scan / 多 Agent 会话占用与安全总览");
+    println!("{}  会话占用与安全总览 / Session Scan", ui.brand("APH"));
     println!(
         "  已探测源根目录 / Active roots: {} | 文件总数 / Total files: {} | 总占用 / Total size: {}",
         sources.len(),
@@ -794,10 +948,12 @@ fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
         fmt_bytes(total_bytes)
     );
     for (agent, (cnt, bytes)) in &by_agent {
-        println!("  - {:<14} {:>5} files | {:>10}", agent, cnt, fmt_bytes(*bytes));
+        let share = *bytes as f64 / total_bytes.max(1) as f64;
+        let bar = if ui.color { ui.cyan(&crate::terminal::render_bar(share, 12)) } else { String::new() };
+        println!("  {agent:<19} {cnt:>5} 份  {:>10}  {:>5.1}%  {bar}", fmt_bytes(*bytes), 100.0 * share);
     }
 
-    files.sort_by(|a, b| b.size.cmp(&a.size));
+    files.sort_by_key(|f| std::cmp::Reverse(f.size));
     if !files.is_empty() && top > 0 {
         println!();
         println!("体积排名前 {} 文件 / Top {} Largest Session Files:", top.min(files.len()), top.min(files.len()));
@@ -813,47 +969,25 @@ fn cmd_scan(args: &[String], home: &Path) -> Result<(), String> {
         }
     }
 
+    scan_hint(files.is_empty(), walk_partial, ui);
     if scan_secrets && !files.is_empty() {
-        let deadline = if deep_scan {
-            None
-        } else {
-            Some(Instant::now() + LEAK_TIME_BUDGET)
-        };
-        let mut leak_results = Vec::new();
-        let mut timed_out = false;
-        // Prioritize recently modified / non-empty logs for quick signal
-        let mut scan_order = files.clone();
-        scan_order.sort_by(|a, b| b.modified.cmp(&a.modified));
-        for df in scan_order {
-            if let Some(dl) = deadline {
-                if Instant::now() >= dl {
-                    timed_out = true;
-                    break;
-                }
-            }
-            if let Ok(res) = scan_file_for_leaks(&df.full_path, deep_scan, LEAK_SCAN_BUDGET_BYTES) {
-                if !res.findings.is_empty() || res.partial {
-                    leak_results.push((df, res));
-                }
-            }
-        }
-        print_leak_alerts(&leak_results, LeakSeverity::Medium, timed_out);
-    }
-
-    if walk_partial {
-        println!("  警告 / Warning: 部分目录达到遍历上限（{MAX_WALK_ENTRIES} 项），结果为部分扫描。");
+        let batch = scan_logs(files, deep_scan, ui);
+        report_coverage(&batch, LeakSeverity::Medium, ui);
     }
     Ok(())
 }
 
 fn cmd_leaks(args: &[String], home: &Path) -> Result<(), String> {
     let mut opts = CommonOpts::new();
+    opts.observation = true;
+    let mut plain = false;
     let mut deep_scan = false;
     let mut min_sev = LeakSeverity::Medium;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--no-color" => { plain = true; i += 1; }
             "--agent" if i + 1 < args.len() => {
                 parse_agent_filter(&args[i + 1], &mut opts.agent_filter);
                 i += 2;
@@ -885,35 +1019,13 @@ fn cmd_leaks(args: &[String], home: &Path) -> Result<(), String> {
     }
 
     let (_, sources) = assemble_sources(home, &opts)?;
-    let (mut files, _) = discover_files(&sources, &opts);
-    files.sort_by(|a, b| b.modified.cmp(&a.modified));
-
-    let deadline = if deep_scan {
-        None
-    } else {
-        Some(Instant::now() + LEAK_TIME_BUDGET)
-    };
-    let mut results = Vec::new();
-    let mut scanned = 0usize;
-    let mut timed_out = false;
-    for df in files {
-        if let Some(dl) = deadline {
-            if Instant::now() >= dl {
-                timed_out = true;
-                break;
-            }
-        }
-        scanned += 1;
-        if let Ok(res) = scan_file_for_leaks(&df.full_path, deep_scan, LEAK_SCAN_BUDGET_BYTES) {
-            if !res.findings.is_empty() || res.partial {
-                results.push((df, res));
-            }
-        }
-    }
-
-    println!("APH Session Leak Audit / 隐私与机密泄露专项检查");
-    println!("  已扫描文件 / Scanned files: {scanned} | 最低告警级别 / Min severity: {}", min_sev.as_str());
-    print_leak_alerts(&results, min_sev, timed_out);
+    let ui = TermUi::interactive(plain);
+    let (files, partial) = discover_files(&sources, &opts);
+    println!("{}  隐私与机密泄露专项检查 / Leak Audit", ui.brand("APH"));
+    scan_hint(files.is_empty(), partial, ui);
+    let batch = scan_logs(files, deep_scan, ui);
+    println!("  已检查 {} 份日志  ·  最低告警级别 {}", batch.scanned, min_sev.as_str());
+    report_coverage(&batch, min_sev, ui);
     Ok(())
 }
 
@@ -2252,6 +2364,29 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&sb);
+    }
+
+    #[test]
+    fn new_logs_are_observation_only_and_skip_unrelated_files() {
+        let home = mk_sandbox("observations").join("home");
+        for rel in [
+            ".orca/logs/app.log", ".pi/agent/sessions/entry.jsonl",
+            ".local/share/opencode/log/server.log", ".local/share/opencode/auth.json",
+            ".openclaw/agents/main/sessions/foo.jsonl", ".openclaw/agents/main/agent/auth.json",
+            ".cursor/projects/p/agent-transcripts/transcript.jsonl", ".cursor/projects/p/mcps/tool.json",
+        ] {
+            write_file_bytes(&home.join(rel), b"{}");
+        }
+        let mut opts = CommonOpts::new();
+        parse_agent_filter("orca,pi,cursor,opencode,openclaw", &mut opts.agent_filter);
+        let (_, old) = assemble_sources(&home, &opts).unwrap();
+        assert!(!old.iter().any(|s| matches!(s.agent.as_str(), "orca" | "pi" | "cursor" | "openclaw")));
+        opts.observation = true;
+        let (_, sources) = assemble_sources(&home, &opts).unwrap();
+        let (files, partial) = discover_files(&sources, &opts);
+        assert!(!partial);
+        assert_eq!(files.len(), 5);
+        assert!(!files.iter().any(|f| f.full_path.ends_with("auth.json") || f.full_path.ends_with("tool.json")));
     }
 
     #[test]

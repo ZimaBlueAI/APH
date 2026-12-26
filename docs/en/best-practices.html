@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APH best practices · APH</title>
+<link rel="icon" href="../../assets/aph-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../guide.css">
+<script defer src="../guide.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><img src="../../assets/aph-logo.svg" alt="" width="36" height="36">APH Docs</a>
+    <nav class="navlinks" aria-label="Documentation">
+      <a href="index.html">Command builder</a>
+      <a href="user-guide.html">User guide</a>
+      <a href="best-practices.html" class="active" aria-current="page">Best practices</a>
+      <a href="developer-guide.html">Developer guide</a>
+    </nav>
+    <nav class="languages" aria-label="Language">
+      <a lang="zh-CN" hreflang="zh-CN" href="../best-practices.html">中文</a>
+      <a lang="en" hreflang="en" href="best-practices.html" aria-current="true">English</a>
+      <a lang="fr" hreflang="fr" href="../fr/best-practices.html">Français</a>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input class="search" type="search" aria-label="Search this guide" placeholder="Search this guide">
+    <div id="results" role="status"></div>
+    <div class="toc-title">On this page</div>
+    <ul class="toc" id="toc-list">
+      <li><a href="#bp1">1. Protect source data</a></li>
+      <li><a href="#bp2">2. Existing client hooks</a></li>
+      <li><a href="#bp3">3. Overnight jobs</a></li>
+      <li><a href="#bp4">4. Shorter context</a></li>
+      <li><a href="#bp5">5. Skills and MCP</a></li>
+      <li><a href="#bp6">6. Weekly log review</a></li>
+      <li><a href="#bp7">7. Sensitive workspaces</a></li>
+      <li><a href="#bp8">8. Prebuilt packages</a></li>
+      <li><a href="#cheat">Command sheet</a></li>
+    </ul>
+  </aside>
+  <main>
+    <div class="doc-hero">
+      <h1>APH best practices</h1>
+      <p>Eight workflows for everyday use. Read each command before running it. The <a href="#cheat">command sheet</a> prints separately.</p><button class="print-btn" onclick="window.print()">Print command sheet</button>
+    </div>
+    <section class="playbook" id="bp1">
+      <h2>1. Detect missing or empty records</h2>
+      <p>Work on a copy. Use the first command to start a supervised client. The second belongs in the Stop hook. The last runs an independent watcher. Adapt the paths and use a POSIX shell for multiline commands.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph run --guard ./sft_work --lock-ro ./raw_data --lock-ro ./notes \
+        --mode rollback --max-drop-pct 0 -- claude
+
+aph gate-stop --from-stdin \
+  --assert-conservation "raw_data/proteo_r1.fasta::sft_work/proteo_r1_out.fasta" \
+  --assert-conservation "raw_data/train.jsonl::sft_work/train_processed.jsonl" \
+  --max-drop-pct 0
+
+aph watch --preset research --mode rollback</pre></div>
+      <p>Read-only locks protect inputs. Snapshots support recovery and <code>TAMPER-002</code> checks relevant writes for removal markers. Review skipped files and the quarantine directory.</p>
+      <div class="callout warn">Rollback writes to the monitored files. For intentional filtering, document the tolerated loss and set <code>--max-drop-pct</code> explicitly.</div>
+    </section>
+    <section class="playbook" id="bp2">
+      <h2>2. Keep existing Claude Code and Codex hooks</h2>
+      <p>Back up client settings. Select the profile, preview the adapter and protect only the directories that should be stable. For Codex, preview with <code>aph install --agent codex</code>.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph profile use research
+aph install --agent claude-code
+aph run --guard ./src --lock-ro ./docs -- claude</pre></div>
+      <p>Merge hooks manually and test a harmless event. Confirm the client reads the decision. Leave build directories such as <code>target</code> and <code>node_modules</code> writable.</p>
+    </section>
+    <section class="playbook" id="bp3">
+      <h2>3. Limit unattended retries</h2>
+      <p>Use the first command as a Stop hook when the outcome can be tested automatically. The next commands check recent activity and collect three snapshots.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph gate-stop --from-stdin --verify-cmd "cargo test" --max-turns 25 --max-hours 3
+
+aph session --agent all --hours 16
+aph session --agent cursor,trae,qoder,orca,codewhale,dsh,opencode --watch 5 --count 3</pre></div>
+      <p>The retry caps let the client stop for human review. Check actual Goal progress and spending in the client. Logs alone cannot establish a live task or its cost.</p>
+    </section>
+    <section class="playbook" id="bp4">
+      <h2>4. Reduce rule and log volume</h2>
+      <p>Audit repeated instructions, review the proposed rule template and keep essential context, constraints and verification steps. Use the final command with PostToolUse input.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph rules-audit --include-global
+
+aph rules-init --target agents
+
+aph sanitize --max-lines 80 --keep-head 20 --keep-tail 50</pre></div>
+      <p>Verify that the shortened output retains relevant errors. Keep original diagnostic logs available locally when investigating failures.</p>
+    </section>
+    <section class="playbook" id="bp5">
+      <h2>5. Review third-party integrations</h2>
+      <p>Check global and project configuration before enabling a skill, plugin or MCP server.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph skill-scan --include-global</pre></div>
+      <p>Review findings such as hidden instructions, unpinned packages, encoded execution, embedded credentials and broad file mounts. For <code>MCP-RISK</code>, check the package version and limit mounts to the project.</p>
+    </section>
+    <section class="playbook" id="bp6">
+      <h2>6. Check logs and preview cleanup</h2>
+      <p>Start with disk usage and high-severity findings. Next, preview two different plans. Adjust the backup destination for your system.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>aph session scan
+aph session leaks --min-severity high
+
+aph session clean --mode slim --min-size-mb 100 --keep-tail-mb 4 --backup-dir D:/Backups/aph-clean
+
+aph session clean --only-leaks --redact-backup --mode prune --backup-dir D:/Backups/aph-clean</pre></div>
+      <div class="callout warn">Keep backups outside the scanned directories. The default protects files updated in the last 15 minutes. Adding <code>--apply</code> can trim or remove originals. Redacted backups cannot restore removed text.</div>
+    </section>
+    <section class="playbook" id="bp7">
+      <h2>7. Sensitive workspaces</h2>
+      <ul>
+        <li>Keep architecture notes and verification commands in the rules file. Never put secrets there.</li>
+        <li>Select <code>aph profile use strict</code> and test how the host reacts to <code>TAMPER-002</code> and <code>TRIFECTA-001</code>.</li>
+        <li>Use <code>--lock-ro</code> for reference files and <code>--guard</code> for work files. Check snapshot coverage before relying on rollback.</li>
+        <li>When data must remain local, isolate the environment from the network and use local inference.</li>
+      </ul>
+    </section>
+    <section class="playbook" id="bp8">
+      <h2>8. Deploy without a Rust toolchain</h2>
+      <p>Choose the package matching the OS and processor. Where a signed checksum list is distributed, verify it with the trusted release key and check the selected file. After extraction, run the deployment command from the package folder. On Windows use <code>.\deploy.ps1</code>.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+bash ./deploy.sh
+aph test --all && aph verify</pre></div>
+      <p>Confirm <code>aph doctor</code> finds the expected executable and <code>aph docs --lang en</code> reports local pages. See the <a href="BUILD-MATRIX.md">build matrix</a> and <a href="developer-guide.html#d7">license</a>.</p>
+    </section>
+    <section class="playbook" id="cheat">
+      <h2>APH command sheet</h2>
+      <table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody>
+        <tr><td>Check the installation</td><td><code>aph doctor</code> · <code>aph status</code> · <code>aph verify</code> · <code>aph test --all</code></td></tr>
+        <tr><td>Monitor tools</td><td><code>aph session --watch 5</code> · <code>aph session --list</code></td></tr>
+        <tr><td>Open the guides</td><td><code>aph docs --lang en --open</code></td></tr>
+        <tr><td>Launch with read-only files</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td></tr>
+        <tr><td>Monitor files</td><td><code>aph watch --guard ./data --mode alert</code></td></tr>
+        <tr><td>Release a saved lock</td><td><code>aph watch --unlock ID</code></td></tr>
+        <tr><td>Check outputs</td><td><code>aph gate-stop --assert-conservation in::out --max-turns 30</code></td></tr>
+        <tr><td>Review rules and skills</td><td><code>aph rules-audit --include-global</code> · <code>aph skill-scan --include-global</code></td></tr>
+        <tr><td>Inspect and preview</td><td><code>aph session leaks</code> · <code>aph session clean --mode slim</code></td></tr>
+      </tbody></table>
+    </section>
+  </main>
+</div>
+</body>
+</html>

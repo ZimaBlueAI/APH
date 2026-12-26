@@ -1,0 +1,19 @@
+# APH · Agent Privacy Hooks (LicenseRef-APH-NC-NoClaude-1.0)
+# Express TDM Opt-Out & Reservation of Rights under EU Directive 2019/790 Art. 4(3),
+# 17 U.S.C., PRC Copyright Law, and Anti-Unfair Competition Law.
+# Contact: business@zimablueai.com
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
