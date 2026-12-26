@@ -40,7 +40,10 @@ try {
     }
   }
   $publicAssets = New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'assets')
-  foreach ($image in @('aph-logo.svg', 'aph-architecture.svg')) {
+  foreach ($image in @(
+    'aph-logo.svg', 'aph-banner.svg',
+    'aph-architecture.svg', 'aph-architecture.en.svg', 'aph-architecture.fr.svg'
+  )) {
     Copy-Item -LiteralPath (Join-Path $rootDir "assets\$image") -Destination $publicAssets.FullName -Force
   }
   foreach ($fileName in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'robots.txt', 'TDM-RESERVATION.json')) {

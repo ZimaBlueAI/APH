@@ -66,10 +66,13 @@ try {
     }
   }
   $publicAssets = New-Item -ItemType Directory -Path (Join-Path $stageDir 'assets')
-  foreach ($image in @('aph-logo.svg', 'aph-architecture.svg')) {
+  foreach ($image in @(
+    'aph-logo.svg', 'aph-banner.svg',
+    'aph-architecture.svg', 'aph-architecture.en.svg', 'aph-architecture.fr.svg'
+  )) {
     Copy-Item -LiteralPath (Join-Path $rootDir "assets\$image") -Destination $publicAssets.FullName
   }
-  foreach ($f in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md', 'README.en.md', 'README.fr.md', 'CONTRIBUTING.md', 'robots.txt', 'TDM-RESERVATION.json')) {
+  foreach ($f in @('LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md', 'README.en.md', 'README.fr.md', 'CONTRIBUTING.md', 'CITATION.cff', 'robots.txt', 'TDM-RESERVATION.json')) {
     $src = Join-Path $rootDir $f
     if (Test-Path $src) {
       Copy-Item -Path $src -Destination (Join-Path $stageDir $f) -Force

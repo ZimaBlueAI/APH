@@ -112,8 +112,10 @@ done
 find "$STAGE_DIR/hooks" -type f -name "*.sh" -exec chmod 755 {} \; 2>/dev/null || true
 
 mkdir -p "$STAGE_DIR/assets"
-cp "$ROOT_DIR/assets/aph-logo.svg" "$ROOT_DIR/assets/aph-architecture.svg" "$STAGE_DIR/assets/"
-for f in LICENSE COMMERCIAL-LICENSE.md NOTICE README.md README.en.md README.fr.md CONTRIBUTING.md robots.txt TDM-RESERVATION.json; do
+for image in aph-logo.svg aph-banner.svg aph-architecture.svg aph-architecture.en.svg aph-architecture.fr.svg; do
+  cp "$ROOT_DIR/assets/$image" "$STAGE_DIR/assets/"
+done
+for f in LICENSE COMMERCIAL-LICENSE.md NOTICE README.md README.en.md README.fr.md CONTRIBUTING.md CITATION.cff robots.txt TDM-RESERVATION.json; do
   if [ -f "$ROOT_DIR/$f" ]; then
     cp "$ROOT_DIR/$f" "$STAGE_DIR/$f"
   fi

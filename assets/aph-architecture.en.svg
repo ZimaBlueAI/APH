@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 358" width="840" height="358" lang="en" role="img" aria-labelledby="title desc">
+  <title id="title">Three APH workflows</title>
+  <desc id="desc">Processes and logs provide activity snapshots. Clients request a decision before a tool runs. The file watcher reports changes.</desc>
+  <style>
+    /* Keep the commands legible when embedded in a narrow README. */
+    @media (max-width: 560px) {
+      .icons, .options, .prompt { display: none }
+      .headings { font-size: 24px }
+      .inputs { transform: translateX(-50px) }
+      .inputs, .outputs { font-size: 27px }
+      .commands { transform: translate(-23px, 14px); font-size: 29px }
+      .decisions { font-size: 24px }
+    }
+  </style>
+  <defs>
+    <g id="arrow" fill="none" stroke="#52817e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h33m-7-7 7 7-7 7"/>
+    </g>
+    <g id="lane">
+      <use href="#arrow" x="245"/>
+      <rect x="296" y="-37" width="220" height="74" rx="11" fill="#0c2d39"/>
+      <path class="prompt" d="m313-17 6 6-6 6" fill="none" stroke="#7af0d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#arrow" x="534"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="838" height="356" rx="18" fill="#f0f7f7" stroke="#c7dedd" stroke-width="2"/>
+  <path d="M24 60h792M24 155h792M24 249h792" stroke="#c7dedd" stroke-width="1.5"/>
+  <use href="#lane" y="107"/>
+  <use href="#lane" y="202"/>
+  <use href="#lane" y="296"/>
+  <g class="icons" fill="none" stroke="#08776a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M23 107h7l5-13 7 26 5-13h8"/>
+    <path d="m32 192-10 10 10 10m14-20 10 10-10 10m-4-23-6 26"/>
+    <path d="M24 308v-24h11l5 5h14v19ZM24 294h30"/>
+  </g>
+  <g font-family="'Segoe UI','Microsoft YaHei',Arial,sans-serif" fill="#123640">
+    <g class="headings" font-size="20" font-weight="600" fill="#3c6568">
+      <text x="24" y="39">Input</text>
+      <text x="406" y="39" text-anchor="middle">Local command</text>
+      <text x="590" y="39">Result</text>
+    </g>
+    <g class="inputs" font-size="21" font-weight="600">
+      <text x="69" y="114">Processes &amp; logs</text>
+      <text x="69" y="209">Tool call</text>
+      <text x="69" y="303">Watched folder</text>
+    </g>
+    <g class="outputs" font-size="21" font-weight="600">
+      <text x="590" y="114">Activity snapshot</text>
+      <text x="590" y="303">File change alert</text>
+    </g>
+    <g font-family="Consolas,'Liberation Mono',monospace">
+      <g class="commands" font-size="24" font-weight="bold" fill="#f3fbfa">
+        <text x="333" y="103">aph session</text>
+        <text x="333" y="198">aph check</text>
+        <text x="333" y="292">aph watch</text>
+      </g>
+      <g class="options" font-size="17" fill="#8deed7">
+        <text x="333" y="128">--watch 5</text>
+        <text x="333" y="223">--format standard</text>
+        <text x="333" y="317">--mode alert</text>
+      </g>
+      <g class="decisions" font-size="21" font-weight="bold">
+        <text x="590" y="209" fill="#067259">allow</text>
+        <text x="661" y="209" fill="#577374">/</text>
+        <text x="683" y="209" fill="#945400">ask</text>
+        <text x="733" y="209" fill="#577374">/</text>
+        <text x="756" y="209" fill="#ae3a3a">deny</text>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -62,7 +62,9 @@ for dir_name in policies rules hooks adapters docs; do
   fi
 done
 mkdir -p "$INSTALL_DIR/assets"
-cp "$ROOT_DIR/assets/aph-logo.svg" "$ROOT_DIR/assets/aph-architecture.svg" "$INSTALL_DIR/assets/"
+for image in aph-logo.svg aph-banner.svg aph-architecture.svg aph-architecture.en.svg aph-architecture.fr.svg; do
+  cp "$ROOT_DIR/assets/$image" "$INSTALL_DIR/assets/"
+done
 for file_name in LICENSE COMMERCIAL-LICENSE.md robots.txt TDM-RESERVATION.json; do
   if [ -f "$ROOT_DIR/$file_name" ]; then
     cp "$ROOT_DIR/$file_name" "$INSTALL_DIR/$file_name"

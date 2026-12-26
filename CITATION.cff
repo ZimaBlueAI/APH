@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use or reference APH (Agent Privacy Hooks) in your research, engineering blog, or security benchmark, please cite it using this metadata."
 title: "APH · Agent Privacy Hooks (智能体隐私门禁)"
-version: 0.2.0
-date-released: 2026-12-17
-license: PolyForm-Noncommercial-1.0.0
+version: 0.3.0
+date-released: 2026-12-26
+license-url: "https://github.com/ZimaBlueAI/APH/blob/v0.3.0/LICENSE"
 url: "https://github.com/ZimaBlueAI/APH"
 repository-code: "https://github.com/ZimaBlueAI/APH"
-abstract: "A lightweight, zero-dependency Pure Safe Rust execution-time privacy and safety gate enforced before AI coding agents (Claude Code, Codex, Antigravity) execute tools. Privacy by Enforcement."
+abstract: "APH is a Rust command-line tool for inspecting coding agent activity, evaluating tool calls against local policies and monitoring file changes."
 authors:
   - name: "BENM (Binxiao Feng)"
     affiliation: "ZimaBlueAI"
