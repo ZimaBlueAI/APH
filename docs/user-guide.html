@@ -31,6 +31,7 @@
     <div id="results" role="status"></div>
     <div class="toc-title">本页目录</div>
     <ul class="toc" id="toc-list">
+      <li><a href="#quickpick">0. 60 秒场景速选</a></li>
       <li><a href="#monitor">只读巡检与持续刷新</a></li>
       <li><a href="#ch1">1. 三分钟安装与体检</a></li>
       <li><a href="#ch2">2. 接入客户端 Hook</a></li>
@@ -40,14 +41,32 @@
       <li><a href="#ch6">6. 会话泄密扫描与瘦身</a></li>
       <li><a href="#ch7">7. 规则瘦身与供应链扫描</a></li>
       <li><a href="#ch8">8. 审计、排障与中美法协议</a></li>
+      <li><a href="#ch9">9. 宿主机反监控与代管启动</a></li>
     </ul>
   </aside>
 
   <main class="content">
     <div class="doc-hero">
       <h1>APH 用户手册</h1>
-      <p>首次使用请先<a href="#ch1">安装并检查环境</a>。想查看正在运行的工具，直接从只读巡检开始。想保护指定文件，请查看<a href="#ch3">文件哨兵</a>。</p>
+      <p>不用背参数：先看下面的 <strong>60 秒速选表</strong> 找到你要解决的问题，复制那一行命令直接跑就行。</p>
     </div>
+
+    <section class="chapter" id="quickpick">
+      <h2>0. 我该用哪条命令？（60 秒场景速选）</h2>
+      <table>
+        <thead><tr><th>你遇到的实际问题</th><th>直接复制这一条命令</th><th>它会帮你做什么</th></tr></thead>
+        <tbody>
+          <tr><td>怕关窗后 CLI 还在后台偷跑、烧额度</td><td><code>aph launch codex</code></td><td>代管启动，期间监控探测与遥测，退出后自动清理<strong>本次会话新增的</strong>残留进程（详情见<a href="#ch9">第 9 章</a>）。</td></tr>
+          <tr><td>怀疑现在电脑里有残留进程或偷扫脚本</td><td><code>aph proc-guard</code></td><td>只读列出 AI 客户端拉起的系统探测子进程和孤儿后台进程（加 <code>--reap</code> 预览清理）。</td></tr>
+          <tr><td>想知道某个 AI 客户端都在连哪些外网</td><td><code>aph net-watch --watch</code></td><td>按 PID 列出出站 IP、端口和离线 DNS 缓存域名，重点标出遥测与未知地址。</td></tr>
+          <tr><td>怕客户端更新时偷偷塞进加密扫描模块</td><td><code>aph client-audit --init-baseline</code></td><td>先留指纹与香农熵基线；下次更新后再跑 <code>aph client-audit</code> 一眼看出新增或改动模块。</td></tr>
+          <tr><td>怕模型把科研数据/笔记静默删掉或掏空</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td><td>加 OS 只读锁 + 影子库快照；少 1 条序列立刻弹窗警告并自动回滚（见<a href="#ch3">第 3 章</a>）。</td></tr>
+          <tr><td>怕客户端「只读偷看」<code>~/.ssh</code> 或机密目录</td><td><code>aph sandbox plan --workspace . --offline</code></td><td>生成最小权限隔离配置（<code>.wsb</code> / <code>bwrap</code> / Seatbelt）和系统只读审计命令。</td></tr>
+          <tr><td>会话日志膨胀到几十 GB，怕里头藏着密钥</td><td><code>aph session leaks --min-severity high</code></td><td>只读扫泄密并脱敏提示；再跑 <code>aph session clean --mode slim</code> 预览瘦身计划（见<a href="#ch6">第 6 章</a>）。</td></tr>
+        </tbody>
+      </table>
+      <div class="callout ok"><strong>实用原则：</strong>APH 所有带删除/清理/改写性质的动作默认都只是<strong>干跑预览</strong>，只有你亲手加上 <code>--apply</code> 才会真正执行。放心先跑一遍看结果。</div>
+    </section>
 
     <section class="chapter" id="monitor">
       <h2>查看编程助手的活动</h2>
@@ -272,6 +291,70 @@ aph sanitize --max-lines 80               # PostToolUse 密钥脱敏 + 头/错�
           <li><strong>商业授权联系</strong>：<code>business@zimablueai.com</code>（支持中国大陆 PRC 文本与美国 Delaware 文本）。</li>
         </ul>
       </div>
+    </section>
+    <section class="chapter" id="ch9">
+      <h2>9. 宿主机反监控、代管启动与 OS 隔离（v0.4）</h2>
+      <p>普通的 Hook 只能拦住「模型调用工具」，但管不住<strong>客户端宿主程序自己</strong>（比如关掉 CLI 后仍留在后台跑任务的进程、拉起 <code>wmic</code>/<code>tpmtool</code>/<code>ioreg</code> 采集硬件指纹的子进程，或往遥测域名发包）。v0.4 把防线往前推进到了宿主机层。</p>
+
+      <h3>9.1 日常最省心：用 <code>aph launch</code> 代管启动并退出清场</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 先看本机已经自动识别了哪些可代管的 CLI 和桌面端
+aph launch --list
+
+# 用 APH 启动它：运行期盯紧探测子进程与遥测外连，退出后 3 秒自动清理本次新增的残留进程
+aph launch codex
+aph launch claude
+
+# 先预览不真启动（确认找到的路径对不对）
+aph launch codex --dry-run -- --version</pre></div>
+      <p>如果你有自己常用的客户端路径，可以直接写进 <code>~/.aph/apps.toml</code>：</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>[apps]
+my-codex = "C:/Tools/codex.exe"
+my-claude = "/Applications/Claude.app/Contents/MacOS/Claude"</pre></div>
+      <div class="callout ok"><strong>安全设计：</strong><code>aph launch</code> 在启动前会记录你电脑上已经开着的 PID。退出清场时<strong>只清理本次会话新增的残留进程</strong>，不会关掉你之前就已经打开的窗口，也不会碰 APH 自己。如果想保留后台任务，加 <code>--keep-background</code> 即可。</div>
+
+      <h3>9.2 查残留进程与系统探测子进程（<code>aph proc-guard</code>）</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph proc-guard                   # 立刻体检一次（只读）
+aph proc-guard --watch           # 持续盯着，抓到探测子进程或孤儿进程弹窗预警
+aph proc-guard --reap            # 先预览准备终止哪些异常 PID（不会真杀）
+aph proc-guard --reap --apply    # 确认清单无误后再真正清理</pre></div>
+
+      <h3>9.3 看每个 AI 进程连了哪些外网（<code>aph net-watch</code>）</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>aph net-watch                            # 列出当前所有 AI 进程的活跃外部连接
+aph net-watch --watch --alert-on telemetry   # 只在连向遥测/分析域名时弹窗报警
+aph net-watch --firewall-draft           # 打印防火墙阻止规则草案（不自动改系统）</pre></div>
+
+      <h3>9.4 客户端更新后查暗藏原生模块（<code>aph client-audit</code>）</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 安装好客户端、觉得当前版本可信时，先留一份基线
+aph client-audit --init-baseline
+
+# 每次客户端自动更新后，再跑一遍对比新增/改动/高熵原生模块
+aph client-audit --popup</pre></div>
+
+      <h3>9.5 从根源防「只读偷看」：OS 隔离与内核审计（<code>aph sandbox</code>）</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 生成最小权限隔离配置（Windows .wsb / Linux bwrap / macOS Seatbelt）
+aph sandbox plan --workspace . --offline
+
+# 生成系统级「只读访问审计」开启命令（干跑打印，需管理员/sudo 自行确认执行）
+aph sandbox audit-setup --protect ~/.ssh
+
+# 事后查有没有 AI 客户端偷读过受保护文件
+aph sandbox audit-check --live</pre></div>
+
+      <h3>输出标签怎么读（看到后怎么办）</h3>
+      <table>
+        <thead><tr><th>标签</th><th>白话含义</th><th>建议动作</th></tr></thead>
+        <tbody>
+          <tr><td><code>HOST-GHOST-001</code></td><td>父进程已经退出，这个后台 AI 进程还孤零零留在内存里。</td><td>先确认没有要跑的后台任务，再用 <code>aph proc-guard --reap</code> 预览并清理。</td></tr>
+          <tr><td><code>HOST-PROBE-001</code></td><td>AI 进程树拉起了 <code>wmic</code>、<code>reg</code>、<code>tpmtool</code>、<code>ioreg</code> 等探测命令。</td><td>核对是不是你自己让它查的；不是的话立刻排查或改用隔离环境运行。</td></tr>
+          <tr><td><code>NET-TELEMETRY-001</code></td><td>命中了本机 DNS 缓存中的常见遥测/分析/崩溃上报域名。</td><td>按需用 <code>aph net-watch --firewall-draft</code> 参考规则在防火墙屏蔽。</td></tr>
+          <tr><td><code>NET-UNKNOWN-001</code></td><td>连向了公开 IP，但不在内置推理 API 白名单（或本地缓存里没域名）。</td><td>正常现象多为代理节点或 CDN；如出现在空闲期，重点核查对应 PID。</td></tr>
+          <tr><td><code>CLIENT-NEW-001</code> / <code>CLIENT-MOD-001</code></td><td>客户端目录比你留的基线多出或改动了可执行文件/原生模块。</td><td>核对是否对应一次官方更新；不明新增建议先停用并查验来源。</td></tr>
+          <tr><td><code>AUDIT-ENTROPY</code></td><td>原生模块（<code>.node/.dll/.dylib/.so/.wasm</code>）字节熵值较高（≥ 7.2）。</td><td>可能是正常的压缩/打包，也可能是加密模块；结合更新记录复核。</td></tr>
+          <tr><td><code>READ-SNOOP-001</code></td><td>内核审计日志显示 AI 客户端只读打开了受保护路径。</td><td>立刻检查凭证是否暴露并轮换密钥；后续把该客户端放进 <code>aph sandbox</code> 里跑。</td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout warn"><strong>诚实边界说明：</strong>APH 只做合法透明的本机防御——<strong>不修改/不注入</strong>第三方客户端二进制，<strong>不伪造</strong>设备/TPM/地理指纹，<strong>不做 HTTPS/TLS 解密（MITM）</strong>，所以无法看到主 API 加密包里是否夹带了指纹字段；若要彻底不让客户端碰到 <code>~/.ssh</code> 或机密目录，唯一可靠办法是把它关进 <code>aph sandbox</code> 提供的操作系统隔离里运行。</div>
     </section>
   </main>
 </div>

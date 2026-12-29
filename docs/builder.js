@@ -23,6 +23,11 @@ const hints = {
     "session-clean": "先读取日志检查风险，再预览瘦身计划。新增的只读目录不会自动加入清理范围。",
     "research-run": "先确认 ./data 和指定命令存在。仅告警，工具启动后拥有自己的终端。",
     "watch-only": "把 ./data 改为已有目录。每 300 毫秒检查一次，默认不会自动恢复文件。",
+    "launch": "代管启动并记录启动前已有 PID；退出后只清理本次会话新增的残留进程，不会关掉你之前打开的窗口。",
+    "proc-guard": "只读排查 AI 客户端拉起的系统探测子进程和孤儿后台进程。想清理时再手动加上 --reap。",
+    "net-watch": "观测按 PID 的出站 IP/端口与本机 DNS 缓存，不做 HTTPS TLS 解密。",
+    "client-audit": "首次运行建议加 --init-baseline 建立基线，之后每次客户端更新后再跑一遍对比新增/修改模块。",
+    "sandbox": "仅生成隔离配置文件与内核只读审计脚本，需由你本人确认执行。",
     "gate-stop": "请核对两个文件路径和测试命令。该命令会在当前目录执行 cargo test。",
     "token-save": "检查工作区与全局规则文件的长度。",
     "skill-audit": "扫描结果供人工复核，包含全局配置。",
@@ -37,6 +42,11 @@ const hints = {
     "session-clean": "Check logs for leaks, then preview trimming. New read-only sources stay outside cleanup.",
     "research-run": "Check that ./data and the command exist. This uses alert mode and leaves the terminal to the tool.",
     "watch-only": "Choose an existing folder. APH checks every 300 ms without restoring files in alert mode.",
+    "launch": "Records pre-existing PIDs before launching and cleans up only new lingering children after exit.",
+    "proc-guard": "Read-only check for system-probing child processes and orphaned background daemons.",
+    "net-watch": "Inspects per-PID IP/port and local DNS cache. Does not decrypt HTTPS/TLS payloads.",
+    "client-audit": "Run with --init-baseline first, then re-run after client updates to spot new or modified native modules.",
+    "sandbox": "Generates least-privilege sandbox config and kernel read-audit commands without modifying system state.",
     "gate-stop": "Check both paths and the test command. This runs cargo test in the current directory.",
     "token-save": "Check the length of project and global rule files.",
     "skill-audit": "Includes global configuration. Review findings manually.",
@@ -51,6 +61,11 @@ const hints = {
     "session-clean": "Recherchez les fuites, puis prévisualisez la réduction des journaux. Les nouvelles sources en lecture seule sont exclues du nettoyage.",
     "research-run": "Vérifiez que le dossier ./data et la commande existent. APH signale les anomalies et laisse le terminal à l’outil.",
     "watch-only": "Choisissez un dossier existant. En mode alerte, APH vérifie les fichiers toutes les 300 ms sans les restaurer.",
+    "launch": "Enregistre les PID existants avant le lancement et nettoie uniquement les nouveaux processus résiduels à la fermeture.",
+    "proc-guard": "Vérification en lecture seule des sondes système et des processus résiduels en arrière-plan.",
+    "net-watch": "Inspecte IP/port par PID et le cache DNS local. Ne déchiffre pas le trafic HTTPS/TLS.",
+    "client-audit": "Lancez d’abord avec --init-baseline, puis relancez après mise à jour pour détecter les nouveaux modules natifs.",
+    "sandbox": "Génère la configuration de bac à sable et les commandes d’audit sans modifier le système.",
     "gate-stop": "Vérifiez les deux chemins et la commande de test. Cette commande lance cargo test dans le dossier courant.",
     "token-save": "Vérifiez la taille des règles du projet et des règles globales.",
     "skill-audit": "La vérification inclut la configuration globale. Examinez les résultats manuellement.",
@@ -68,9 +83,9 @@ for (const [key, select] of Object.entries(choices)) {
 function update() {
   const action = scene.value
   const win = os.value === 'win'
-  agent.disabled = ['submodules','install','gate-stop','watch-only','skill-audit','token-save'].includes(action)
+  agent.disabled = ['submodules','install','gate-stop','watch-only','skill-audit','token-save','client-audit','sandbox'].includes(action)
   for (const item of agent.options) {
-    item.disabled = action === 'research-run' && !binaries[item.value]
+    item.disabled = (action === 'research-run' || action === 'launch') && !binaries[item.value]
   }
   if (agent.selectedOptions[0].disabled) agent.value = 'codex'
   const name = agent.value === 'focus' ? focus : agent.value
@@ -85,6 +100,11 @@ function update() {
     'session-clean': 'aph session leaks --agent ' + name + ' --min-severity high\naph session clean --agent ' + name + ' --mode slim --min-size-mb 100 --keep-tail-mb 4',
     'research-run': 'aph run --guard ./data --mode alert -- ' + binaries[agent.value],
     'watch-only': 'aph watch --guard ./data --mode alert --interval-ms 300',
+    launch: 'aph launch ' + (binaries[agent.value] || 'codex'),
+    'proc-guard': 'aph proc-guard' + (agent.value === 'all' || agent.value === 'focus' ? '' : ' --agent ' + agent.value) + ' --watch',
+    'net-watch': 'aph net-watch' + (agent.value === 'all' || agent.value === 'focus' ? '' : ' --agent ' + agent.value) + ' --watch --alert-on telemetry',
+    'client-audit': 'aph client-audit --init-baseline\naph client-audit',
+    sandbox: 'aph sandbox plan --workspace . --offline --os ' + (os.value === 'win' ? 'windows' : os.value === 'mac' ? 'macos' : 'linux') + '\naph sandbox audit-setup --os ' + (os.value === 'win' ? 'windows' : os.value === 'mac' ? 'macos' : 'linux'),
     'gate-stop': 'aph gate-stop --verify-cmd "cargo test" --assert-conservation "data/raw.csv::data/out.csv" --max-turns 30',
     'token-save': 'aph rules-audit --include-global',
     'skill-audit': 'aph skill-scan --include-global',

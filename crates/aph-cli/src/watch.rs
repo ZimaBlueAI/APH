@@ -167,7 +167,7 @@ fn make_session_id(prefix: &str) -> String {
     format!("{prefix}-{ts}-{}-{nanos:06}", std::process::id())
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &b in bytes {
         hash ^= b as u64;
@@ -1136,7 +1136,7 @@ fn emit_alert(
 }
 
 /// Injection-free cross-platform native popup: title/body passed ONLY via environment variables.
-fn spawn_native_popup(title: &str, body: &str) {
+pub(crate) fn spawn_native_popup(title: &str, body: &str) {
     #[cfg(windows)]
     {
         let script = "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show($env:APH_ALERT_BODY, $env:APH_ALERT_TITLE, 'OK', 'Warning') | Out-Null";

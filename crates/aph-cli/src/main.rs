@@ -16,6 +16,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 mod advisor;
 mod gate;
+mod host_guard;
+mod sandbox;
 mod session;
 mod session_maint;
 mod terminal;
@@ -81,6 +83,37 @@ fn main() {
                 process::exit(2);
             }
         },
+        "proc-guard" => {
+            if let Err(e) = host_guard::cmd_proc_guard(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "net-watch" => {
+            if let Err(e) = host_guard::cmd_net_watch(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "client-audit" => {
+            if let Err(e) = host_guard::cmd_client_audit(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "launch" => match host_guard::cmd_launch(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+            Ok(code) => process::exit(code),
+            Err(e) => {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        },
+        "sandbox" => {
+            if let Err(e) = sandbox::cmd_sandbox(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
         "docs" => cmd_docs(&args[2..]),
         "help" | "--help" | "-h" => print_help(),
         other => {
@@ -125,7 +158,18 @@ fn print_help() {
          \x20                                    查看进程与日志活动，--watch 每隔指定秒数刷新 / Read-only monitor\n\
          \x20 aph session --list [--submodules DIR]  查看工具清单，或按子模块筛选 / List tools\n\
          \x20 aph session scan|leaks|backup|clean|restore\n\
-         \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复",
+         \x20                                    多 Agent 会话泄密扫描、归档备份、瘦身清理与校验恢复\n\n\
+         [6] 宿主机反监控、代管启动与隔离 / Host Defense, Launcher & Sandbox (v0.4)\n\
+         \x20 aph launch --list | <agent> [-- <args...>]\n\
+         \x20                                    代管启动 CLI/桌面端，监控探测与遥测，退出后清理本次会话残留\n\
+         \x20 aph proc-guard [--watch] [--reap [--apply]]\n\
+         \x20                                    监控 AI 客户端拉起的系统探测子进程与滞留后台幽灵进程\n\
+         \x20 aph net-watch [--watch] [--alert-on telemetry|unknown|all] [--firewall-draft]\n\
+         \x20                                    按进程监测出站连接/遥测域名（离线 DNS 缓存，不解密 TLS）\n\
+         \x20 aph client-audit [--init-baseline] [--path DIR...]\n\
+         \x20                                    审计客户端二进制与高熵原生模块（防静默塞入扫描模块）\n\
+         \x20 aph sandbox plan|run|audit-setup|audit-check\n\
+         \x20                                    最小权限沙箱隔离（.wsb / bwrap / Seatbelt）与内核只读审计",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -486,6 +530,7 @@ fn cmd_status() {
     println!("  [P0] Operation Guard  : hard_delete={}, outside_workspace={}", cfg.fs_hard_delete.as_str(), cfg.fs_outside_workspace.as_str());
     println!("  [P0] Hook Integrity   : modify_security_hooks={}", cfg.fs_modify_security_hooks.as_str());
     println!("  [P0] File Sentinel    : aph watch / aph run + TAMPER-002 silent-redaction guard");
+    println!("  [P1] Host Defense     : launch / proc-guard / net-watch / client-audit / sandbox (v0.4)");
     println!("  [P0] Audit Guard      : enabled={}, store_raw_commands={}, store_raw_payloads={} (entries={})", cfg.audit.enabled, cfg.audit.store_raw_commands, cfg.audit.store_raw_payloads, audit_count);
     println!("  [P1] Network Guard    : unknown={}, telemetry={}, upload={}", cfg.net_unknown_destination.as_str(), cfg.net_telemetry.as_str(), cfg.net_diagnostic_upload.as_str());
     println!("  [P1] Session Guard    : background_goal={}", cfg.background_goal_guard.as_str());

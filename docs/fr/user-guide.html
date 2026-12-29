@@ -40,6 +40,7 @@
       <li><a href="#ch6">6. Journaux et sauvegardes</a></li>
       <li><a href="#ch7">7. Règles et skills</a></li>
       <li><a href="#ch8">8. Dépannage</a></li>
+      <li><a href="#ch9">9. Défense hôte et bac à sable</a></li>
     </ul>
   </aside>
   <main>
@@ -203,6 +204,31 @@ aph sanitize --max-lines 80</pre></div>
         <li><code>aph audit --today</code> affiche les décisions récentes. Par défaut, les commandes et événements bruts ne sont pas conservés. Relisez la sortie avant de la partager.</li>
       </ul>
       <p>Consultez la <a href="developer-guide.html#d7">licence et les règles de contribution</a> pour l’exception des utilisateurs indépendants prévue à la section 2B(d) et le contact commercial.</p>
+    </section>
+    <section class="chapter" id="ch9">
+      <h2>9. Défense hôte, lancement géré et bac à sable (v0.4)</h2>
+      <p>Les hooks ne contrôlent que les appels d’outils du modèle. Utilisez ces commandes v0.4 pour superviser directement les processus clients, sans modifier les binaires ni falsifier d’empreinte système.</p>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre># Lister les CLI/applications détectés et lancer avec nettoyage des nouveaux processus résiduels à la fermeture
+aph launch --list
+aph launch codex
+
+# Détecter les sondes système (HOST-PROBE-001) et les processus résiduels (HOST-GHOST-001)
+aph proc-guard --watch
+aph proc-guard --reap            # simulation ; ajoutez --apply pour arrêter
+
+# Inspecter les connexions sortantes par PID et le cache DNS local (sans déchiffrement TLS)
+aph net-watch --watch --alert-on telemetry
+aph net-watch --firewall-draft
+
+# Créer une référence des binaires clients et repérer les modules natifs ajoutés, modifiés ou à forte entropie
+aph client-audit --init-baseline
+aph client-audit --popup
+
+# Générer un bac à sable minimal et des commandes d’audit d’accès en lecture seule
+aph sandbox plan --workspace . --offline
+aph sandbox audit-setup --protect ~/.ssh
+aph sandbox audit-check --live</pre></div>
+      <div class="callout warn"><strong>Limites :</strong> <code>aph net-watch</code> observe uniquement l’IP, le port et le cache DNS local sans déchiffrer le trafic HTTPS/TLS. Pour bloquer l’accès en lecture à <code>~/.ssh</code> ou à vos données sensibles, exécutez le client dans <code>aph sandbox</code>. L’audit des lectures seules nécessite d’activer l’audit noyau via <code>aph sandbox audit-setup</code> avec des privilèges administrateur.</div>
     </section>
   </main>
 </div>

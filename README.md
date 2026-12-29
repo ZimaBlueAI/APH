@@ -20,6 +20,18 @@
 
 **只看活动，安装后直接运行 `aph session` 即可。** 如需拦截工具调用，客户端必须在执行前调用 `aph check`，并按返回结果放行、请求确认或拒绝。
 
+## 60 秒按问题找命令
+
+| 你遇到的问题 | 直接复制执行 | 作用 |
+| --- | --- | --- |
+| 关窗后 CLI 还在后台偷跑 | `aph launch codex` | 代管启动，退出后自动清理**本次新增的**残留子进程 |
+| 怀疑有孤儿进程或硬件探测子进程 | `aph proc-guard` | 只读体检并列出异常 PID（`--reap` 预览清理） |
+| 想看客户端连了哪些外网/遥测域名 | `aph net-watch` | 按 PID 显示出站 IP/端口与离线 DNS 缓存（不解密 TLS） |
+| 怕更新后偷偷塞入高熵原生扫描模块 | `aph client-audit --init-baseline` | 建立二进制与熵值基线，更新后再跑 `aph client-audit` |
+| 怕模型静默删掉科研数据或笔记 | `aph run --preset research --lock-ro ./notes -- claude` | OS 只读锁 + 影子库快照回滚 + 弹窗警告 |
+| 怕客户端只读偷看 `~/.ssh` / 机密目录 | `aph sandbox plan --workspace . --offline` | 生成 `.wsb` / `bwrap` / Seatbelt 隔离与只读审计脚本 |
+| 会话日志膨胀且可能藏有密钥 | `aph session leaks --min-severity high` | 只读脱敏扫泄密；`aph session clean --mode slim` 预览瘦身 |
+
 ## 快速开始
 
 已安装 Rust 和 Cargo 的用户，在仓库根目录选择一条命令。安装脚本会把程序、配置和离线文档复制到 `~/.aph/`，并将 `~/.aph/bin` 加入用户的 `PATH`。
@@ -124,6 +136,23 @@ aph run --guard ./data --mode alert -- codex
 
 `alert` 模式只报告检测到的变化。使用 `rollback` 前，请先在测试副本上确认有可用的基线和快照。对必须留在本机的数据，还需要操作系统级隔离和本地推理。
 
+## 宿主机反监控、代管启动与隔离（v0.4）
+
+针对客户端宿主自身越权探测、退出 CLI 后后台幽灵进程驻留以及遥测外连，v0.4 新增 5 个零第三方依赖的纯安全 Rust 子命令（不修改/注入客户端、不伪造设备或地理指纹、不解密 HTTPS TLS）：
+
+```sh
+aph launch --list                                  # 查看已发现可代管启动的 CLI 与桌面端
+aph launch codex -- --help                         # 代管启动并监控探测/遥测，退出后清理本次新增残留进程
+aph proc-guard                                     # 检测 AI 客户端拉起的探测子进程 (HOST-PROBE-001) 与滞留进程
+aph net-watch --firewall-draft                     # 按 PID 监测出站/遥测连接（离线 DNS 缓存）或生成防火墙草案
+aph client-audit --init-baseline                   # 建立客户端二进制/原生模块 FNV-1a64 与香农熵基线
+aph sandbox plan --workspace . --offline           # 生成 .wsb / bwrap / Seatbelt 隔离配置
+aph sandbox audit-setup --protect ~/.ssh           # 生成内核只读访问审计命令（Event 4663 / auditd / fs_usage）
+aph sandbox audit-check --live                     # 检查 AI 客户端只读越权访问受保护文件记录 (READ-SNOOP-001)
+```
+
+诚实边界：`aph net-watch` 仅观察 IP/端口与本机 DNS 缓存，无法透视 HTTPS/TLS 加密包内字段；抓「只读偷看」需要启用系统级审计（`audit-setup`）并由管理员授权；彻底阻止读取敏感目录应使用 `aph sandbox` 提供的操作系统隔离。
+
 ## 检查与维护会话日志
 
 第一条命令统计文件大小并列出最大的五个文件，跳过敏感内容扫描。第二条检查潜在泄露，报告高危及以上的发现。
@@ -171,4 +200,4 @@ cargo build --release --workspace
 
 APH 采用源码可得许可 `LicenseRef-APH-NC-NoClaude-1.0`。符合许可条件的非商业用户可免费使用。[许可全文](LICENSE)第 2B 条规定了 Anthropic / Claude 排除条款，第 2B(d) 条保留独立用户在本机保护自己 Claude Code 会话的权利。商业使用须事先取得[书面授权](COMMERCIAL-LICENSE.md)，请联系 [business@zimablueai.com](mailto:business@zimablueai.com)。
 
-[v0.3.0](https://github.com/ZimaBlueAI/APH/tree/v0.3.0) · [CI](https://github.com/ZimaBlueAI/APH/actions/workflows/ci.yml) · [CITATION.cff](CITATION.cff) · [robots.txt](robots.txt) · [TDM-RESERVATION.json](TDM-RESERVATION.json)
+[v0.4.0](https://github.com/ZimaBlueAI/APH/tree/v0.4.0) · [CI](https://github.com/ZimaBlueAI/APH/actions/workflows/ci.yml) · [CITATION.cff](CITATION.cff) · [robots.txt](robots.txt) · [TDM-RESERVATION.json](TDM-RESERVATION.json)

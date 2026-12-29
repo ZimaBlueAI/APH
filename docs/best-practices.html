@@ -39,6 +39,7 @@
       <li><a href="#bp6">6. 每周会话泄密巡检与瘦身</a></li>
       <li><a href="#bp7">7. 高敏学科三层纵深清单</a></li>
       <li><a href="#bp8">8. 离线集群/多端团队零编译部署</a></li>
+      <li><a href="#bp9">9. 防客户端偷扫与退出自动清场</a></li>
       <li><a href="#cheat">A4 单页命令速查卡</a></li>
     </ul>
   </aside>
@@ -168,6 +169,26 @@ aph test --all && aph verify</pre></div>
       </div>
     </section>
 
+    <section class="playbook" id="bp9">
+      <div class="pb-head"><h2>9. 防客户端偷扫 + 退出自动清场（日常标准起手式）</h2><span class="tag hot">v0.4 推荐习惯</span></div>
+      <p><strong>痛点：</strong>关掉命令行或桌面窗口后，AI 客户端的子进程还滞留在后台持续联网或跑任务；客户端静默更新后也不知道有没有被塞入新的探测模块。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># ① 平时直接用 APH 代管启动（退出后自动清理本次会话新增的残留进程）
+aph launch --list
+aph launch codex
+
+# ② 随时体检一次：有没有孤儿进程、探测子进程、遥测外连
+aph proc-guard
+aph net-watch
+
+# ③ 每次客户端更新前后做一次二进制基线核对
+aph client-audit --init-baseline   # 首次建立
+aph client-audit                   # 更新后对比</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么实用</strong>无需管理员权限，也不改客户端任何文件；<code>aph launch</code> 提前记住旧 PID，关窗口时只清本次会话自己拉起来的尾巴。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>遇到 <code>AUDIT-ENTROPY</code> 不必先慌——正常压缩打包也可能熵值偏高，结合官方更新时间和 <code>CLIENT-NEW-001</code> 一起判断是否异常。</div>
+      </div>
+    </section>
+
     <section class="playbook" id="cheat">
       <div class="pb-head"><h2>A4 单页命令速查卡（Cheat Sheet）</h2><span class="tag">随身打印</span></div>
       <table>
@@ -175,6 +196,11 @@ aph test --all && aph verify</pre></div>
         <tbody>
           <tr><td>体检 / 状态 / 自检 / 完整性</td><td><code>aph doctor</code> / <code>aph status</code> / <code>aph test --all</code> / <code>aph verify</code></td></tr>
           <tr><td>持续巡检 / 工具清单</td><td><code>aph session --watch 5</code> / <code>aph session --list</code></td></tr>
+          <tr><td>代管启动并在退出后清场</td><td><code>aph launch --list</code> / <code>aph launch codex</code></td></tr>
+          <tr><td>查后台幽灵进程 / 探测子进程</td><td><code>aph proc-guard</code> / <code>aph proc-guard --reap</code></td></tr>
+          <tr><td>查出站连接 / 防火墙草案</td><td><code>aph net-watch</code> / <code>aph net-watch --firewall-draft</code></td></tr>
+          <tr><td>客户端原生模块基线体检</td><td><code>aph client-audit --init-baseline</code> / <code>aph client-audit</code></td></tr>
+          <tr><td>OS 隔离配置 / 内核只读审计</td><td><code>aph sandbox plan --offline</code> / <code>aph sandbox audit-check --live</code></td></tr>
           <tr><td>打开本套离线 HTML 文档</td><td><code>aph docs --open</code></td></tr>
           <tr><td>带哨兵与只读锁启动 Agent</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td></tr>
           <tr><td>独立窗口实时守护数据</td><td><code>aph watch --guard ./data --mode rollback</code></td></tr>

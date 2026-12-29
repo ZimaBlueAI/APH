@@ -6,6 +6,7 @@
 /dist/
 # Local design drafts and generated promotional material
 /assets/poster/
+/temp/
 # Machine-specific session sources and monitoring state
 /session-sources.toml
 /trifecta_state.tsv

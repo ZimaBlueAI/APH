@@ -40,6 +40,7 @@
       <li><a href="#ch6">6. Logs and backups</a></li>
       <li><a href="#ch7">7. Rules and skills</a></li>
       <li><a href="#ch8">8. Troubleshooting</a></li>
+      <li><a href="#ch9">9. Host defense &amp; sandbox</a></li>
     </ul>
   </aside>
   <main>
@@ -203,6 +204,31 @@ aph sanitize --max-lines 80</pre></div>
         <li><code>aph audit --today</code> shows recent decisions. The defaults disable raw command and payload storage. Review output before sharing it.</li>
       </ul>
       <p>See <a href="developer-guide.html#d7">license and contributions</a> for the project license, the independent-user exception in section 2B(d), and commercial contact details.</p>
+    </section>
+    <section class="chapter" id="ch9">
+      <h2>9. Host defense, managed launch and sandbox (v0.4)</h2>
+      <p>Hooks only inspect model tool calls. Use these v0.4 commands to supervise AI client host processes directly, without patching clients or spoofing hardware fingerprints.</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre># Discover CLIs/apps and launch with automatic cleanup of new lingering children on exit
+aph launch --list
+aph launch codex
+
+# Check for system-probing children (HOST-PROBE-001) and orphaned background helpers (HOST-GHOST-001)
+aph proc-guard --watch
+aph proc-guard --reap            # dry-run preview; add --apply to terminate
+
+# Inspect per-PID outbound connections and offline DNS cache (no TLS interception)
+aph net-watch --watch --alert-on telemetry
+aph net-watch --firewall-draft
+
+# Baseline client binaries and flag new, modified, or high-entropy native modules
+aph client-audit --init-baseline
+aph client-audit --popup
+
+# Generate least-privilege OS sandbox configs and kernel read-access audit commands
+aph sandbox plan --workspace . --offline
+aph sandbox audit-setup --protect ~/.ssh
+aph sandbox audit-check --live</pre></div>
+      <div class="callout warn"><strong>Honest boundaries:</strong> <code>aph net-watch</code> inspects IP, port, and local DNS cache only; it does not decrypt HTTPS/TLS traffic. To block read-only access to <code>~/.ssh</code> or sensitive datasets, run clients inside <code>aph sandbox</code>. To record read-only snooping, enable OS auditing via <code>aph sandbox audit-setup</code> as an administrator.</div>
     </section>
   </main>
 </div>

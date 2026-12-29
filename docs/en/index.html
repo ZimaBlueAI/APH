@@ -83,6 +83,11 @@
             <option value="session-clean">Check for leaks and preview trimming</option>
             <option value="research-run">Launch a tool with file protection</option>
             <option value="watch-only">Watch a directory independently</option>
+            <option value="launch">Launch with auto-cleanup on exit</option>
+            <option value="proc-guard">Detect ghost processes &amp; probe children</option>
+            <option value="net-watch">Inspect outbound &amp; telemetry connections</option>
+            <option value="client-audit">Audit client binaries &amp; hidden modules</option>
+            <option value="sandbox">Generate OS sandbox &amp; read-snoop audit</option>
             <option value="gate-stop">Check output and turn limits</option>
             <option value="token-save">Review rule file length</option>
             <option value="skill-audit">Scan skills and MCP configuration</option>
@@ -111,7 +116,7 @@
     <h2>What APH can observe</h2>
     <p>Monitoring shows signs of activity on this machine. To block a tool call, the client must send the event and enforce the decision. The file watcher checks files in its baseline at intervals and needs a snapshot to restore them. Use operating system isolation to restrict network or system access.</p>
   </section>
-  <footer class="footer">APH · Agent Privacy Hooks v0.3.0　/　ZimaBlueAI　/　<a href="developer-guide.html#d7">License and contributions</a></footer>
+  <footer class="footer">APH · Agent Privacy Hooks v0.4.0　/　ZimaBlueAI　/　<a href="developer-guide.html#d7">License and contributions</a></footer>
 </main>
 <script src="../builder.js"></script>
 </body>
