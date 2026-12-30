@@ -387,8 +387,41 @@ aph vault revoke example_lab
 aph vault encrypt-guide example_lab
 aph vault seal ./dataset.tar --tool age --apply
 
-# 9) 宿主机实时巡检未授权 Agent（Unix 含 CWD 检测；可加 --kill-unauthorized）
+# 9) 宿主机实时巡检未授权 Agent（Unix 含 CWD 检测；并订阅 audit.jsonl 异步触发桌面拦截弹窗）
 aph vault watch --interval 3</pre></div>
+
+      <h3>10.1 必做接线与信任步骤（否则不会触发拦截）</h3>
+      <p>仅执行 <code>aph vault add</code> 只会生成本机策略配置，<strong>必须</strong>把 APH Hook 接入各客户端并完成信任确认，拦截才会生效：</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 第 1 步：登记机密项目（占位符示例，真实信息仅存本机 ~/.aph/confidential-projects.toml）
+aph vault add example_lab --path /path/to/project --keyword "codename-alpha" --allow-agent antigravity
+
+# 第 2 步：把 APH Hook 真实写入客户端配置（自动生成 .aph.bak 备份，保留原有配置与脚本）
+aph install --agent codex --apply        # 写入 ~/.codex/hooks.json（SessionStart / UserPromptSubmit / PreToolUse）
+aph install --agent claude-code --apply  # 幂等合并至 ~/.claude/settings.json（不改动 ~/.claude/hooks/*.sh）
+
+# 第 3 步（Codex 0.180+ 必做）：在 Codex 会话内输入 /hooks，审查并信任全部 3 条 APH 条目
+#   提示：未信任的 Hook 即使在 --yolo 模式下也会被静默跳过；
+#   若 /hooks 中看不到新条目（旧后台 app-server 守护进程未重载），请完全重启 Codex 后再运行 /hooks。
+
+# 第 4 步：核对所有未授权本机客户端是否显示 WIRED
+aph vault status
+
+# （可选）另开一个独立终端运行哨兵以接收不阻塞 Hook 的桌面预警弹窗
+aph vault watch</pre></div>
+      <div class="callout ok"><strong>为什么 <code>aph check</code> 不直接弹窗？</strong>同步 Hook 若在工具调用热路径内直接拉起 Windows <code>MessageBox</code>，宿主机（如 Codex）的 Job Object 会等待弹窗进程并触发 10 秒超时，导致 <code>deny</code> 结果被丢弃而 fail-open 放行。因此 <code>aph check</code> 默认毫秒级返回 JSON（仅显式传入 <code>--popup</code> 才弹窗），桌面弹窗统一交由独立终端运行的 <code>aph vault watch</code> 订阅 <code>audit.jsonl</code> 异步弹出。</div>
+
+      <h3>10.2 常见排查：配置后为什么客户端仍能读取文件？</h3>
+      <table>
+        <thead><tr><th>现象 / 原因</th><th>快速诊断</th><th>解决办法</th></tr></thead>
+        <tbody>
+          <tr><td>未执行客户端接线</td><td><code>aph vault status</code> 显示 <code>UNWIRED</code></td><td>运行 <code>aph install --agent codex --apply</code> 或 <code>claude-code --apply</code>。</td></tr>
+          <tr><td>Codex 未信任新 Hook</td><td><code>~/.codex/config.toml</code> 的 <code>[hooks.state]</code> 中无 APH 哈希（即使 <code>--yolo</code> 亦静默跳过）</td><td>在 Codex 内运行 <code>/hooks</code> 并信任全部 3 条 APH 条目（含 <code>SessionStart</code> / <code>UserPromptSubmit</code> 阻断入口，可早于 <code>code_mode</code> <code>exec</code> 拦截）。</td></tr>
+          <tr><td>旧后台 <code>app-server</code> 守护进程未重载</td><td><code>/hooks</code> 列表为空或新增条目不生效</td><td>完全重启 Codex 客户端后再运行 <code>/hooks</code> 确认信任。</td></tr>
+          <tr><td>提示 <code>hook timed out after 10s</code></td><td>旧版同步 Hook 曾拉起阻塞子进程导致超时 fail-open</td><td>升级至新版 <code>aph</code>（默认 <code>--popup=false</code> 毫秒级返回），把桌面弹窗交给独立运行的 <code>aph vault watch</code>。</td></tr>
+          <tr><td>客户端本身不支持原生 Hook</td><td><code>aph vault status</code> 显示 <code>MANUAL</code></td><td>组合使用 <code>aph vault init-ignore</code> + <code>aph launch</code> + <code>aph vault sandbox --offline</code> 与加密卷按需挂载。</td></tr>
+        </tbody>
+      </table>
+
       <div class="callout warn"><strong>诚实云端边界：</strong><code>aph vault</code> 能在本地拦截未授权 Agent（<code>VAULT-AGENT-001</code>，含 <code>aph launch</code> 启动拦截与 <code>..</code>/符号链接解析）、禁止 Git 导出/推送（<code>VAULT-GIT-001</code> + 传输层硬锁）、拦截网络上传与外发 MCP（<code>VAULT-UPLOAD-001</code>）、拦截目录外打包/剪贴板/隐蔽外传（<code>VAULT-STAGING-001</code>）、拦截符号链接逃逸（<code>VAULT-SYMLINK-001</code>）、全 Agent 禁读禁写 Vault 配置/盐值/租约（<code>VAULT-CFG-001</code> / <code>VAULT-TAMPER-001</code>），并对工具输出自动脱敏。但<strong>本地 Hook 无法阻止“已放行”的云端 Agent 将其读取到的上下文发送至对应模型 API 服务端</strong>；若要求绝对不出本地，必须改用离线/本地推理模型与 <code>aph vault sandbox</code> 操作系统隔离。</div>
     </section>
   </main>

@@ -1,6 +1,43 @@
 {
-  "aph_adapter": "codex",
-  "status": "experimental_requires_live_protocol_verification",
-  "command": "aph check --agent codex --format standard",
-  "note": "Verify exact Codex CLI / Desktop hook payload & decision schema against the installed Codex version before enabling in production."
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aph check --agent codex --event session_start",
+            "commandWindows": "aph.exe check --agent codex --event session_start",
+            "timeout": 10,
+            "statusMessage": "APH Vault session check"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aph check --agent codex --event user_prompt_submit",
+            "commandWindows": "aph.exe check --agent codex --event user_prompt_submit",
+            "timeout": 10,
+            "statusMessage": "APH Vault prompt check"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aph check --agent codex --event pre_tool_use",
+            "commandWindows": "aph.exe check --agent codex --event pre_tool_use",
+            "timeout": 10,
+            "statusMessage": "APH Vault tool gate"
+          }
+        ]
+      }
+    ]
+  }
 }

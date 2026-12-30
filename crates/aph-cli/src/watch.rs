@@ -1157,11 +1157,15 @@ fn emit_alert(
 pub(crate) fn spawn_native_popup(title: &str, body: &str) {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         let script = "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show($env:APH_ALERT_BODY, $env:APH_ALERT_TITLE, 'OK', 'Warning') | Out-Null";
         let _ = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
             .env("APH_ALERT_TITLE", title)
             .env("APH_ALERT_BODY", body)
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

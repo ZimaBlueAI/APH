@@ -189,6 +189,31 @@ aph client-audit                   # 更新后对比</pre></div>
       </div>
     </section>
 
+    <section class="playbook" id="vault-wiring">
+      <div class="pb-head"><h2>场景 9：机密项目隔离与防未授权 Agent 访问（aph vault + 客户端接线）</h2><span class="tag">高密隔离</span></div>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># ① 登记机密项目（仅允许白名单 Agent，真实配置保存在 ~/.aph/confidential-projects.toml）
+aph vault add example_lab --path /path/to/project --keyword "codename-alpha" --allow-agent antigravity
+
+# ② 真实写入客户端 Hook（自动生成 .aph.bak 备份，不改动原有脚本）
+aph install --agent codex --apply
+aph install --agent claude-code --apply
+
+# ③ Codex 0.180+ 必做：打开 Codex 输入 /hooks，审查并信任全部 3 条 APH 条目
+#    （若旧后台 app-server 守护进程导致列表为空，先完全重启 Codex 再执行 /hooks）
+
+# ④ 加固 Git 传输层、生成防索引忽略文件，并确认状态全部为 WIRED / LOCKED
+aph vault lock-git example_lab --apply
+aph vault init-ignore example_lab --apply
+aph vault status
+
+# （可选）独立终端启动哨兵：异步接收桌面拦截弹窗，不阻塞同步 Hook
+aph vault watch</pre></div>
+      <div class="meta-grid">
+        <div class="meta-box"><strong>为什么实用</strong><code>SessionStart</code> + <code>UserPromptSubmit</code> + 全量 <code>PreToolUse</code> 三道入口在调用工具（含 <code>code_mode</code> <code>exec</code>）之前就完成毫秒级拦截；同时 <code>aph vault lock-git</code> 用传输层硬锁阻断 <code>git push --no-verify</code>。</div>
+        <div class="meta-box pitfall"><strong>避坑提示</strong>光运行 <code>aph vault add</code> 不会拦截未接线客户端！Codex 即使开了 <code>--yolo</code> 也会静默跳过<strong>未信任</strong>的 Hook，务必在 <code>/hooks</code> 中信任；同步 <code>aph check</code> 不直接弹窗，避免宿主机 10 秒超时 fail-open。</div>
+      </div>
+    </section>
+
     <section class="playbook" id="cheat">
       <div class="pb-head"><h2>A4 单页命令速查卡（Cheat Sheet）</h2><span class="tag">随身打印</span></div>
       <table>
@@ -201,6 +226,9 @@ aph client-audit                   # 更新后对比</pre></div>
           <tr><td>查出站连接 / 防火墙草案</td><td><code>aph net-watch</code> / <code>aph net-watch --firewall-draft</code></td></tr>
           <tr><td>客户端原生模块基线体检</td><td><code>aph client-audit --init-baseline</code> / <code>aph client-audit</code></td></tr>
           <tr><td>OS 隔离配置 / 内核只读审计</td><td><code>aph sandbox plan --offline</code> / <code>aph sandbox audit-check --live</code></td></tr>
+          <tr><td>登记机密项目 / 查接线与锁状态</td><td><code>aph vault add &lt;id&gt; --path &lt;dir&gt; --allow-agent &lt;a&gt;</code> / <code>aph vault status</code></td></tr>
+          <tr><td>接入 Codex / Claude Code Hook</td><td><code>aph install --agent codex|claude-code --apply</code>（Codex 另需 <code>/hooks</code> 信任）</td></tr>
+          <tr><td>Vault 锁 Git / 防索引 / 沙箱 / 查漏 / 租约</td><td><code>aph vault lock-git|init-ignore|sandbox|audit-sessions|grant</code></td></tr>
           <tr><td>打开本套离线 HTML 文档</td><td><code>aph docs --open</code></td></tr>
           <tr><td>带哨兵与只读锁启动 Agent</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td></tr>
           <tr><td>独立窗口实时守护数据</td><td><code>aph watch --guard ./data --mode rollback</code></td></tr>

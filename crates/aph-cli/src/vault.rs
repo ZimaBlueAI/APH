@@ -557,12 +557,37 @@ fn project_matches_event(proj: &VaultProject, ev: &NormalizedEvent) -> bool {
         }
     }
 
-    // Check path-like tokens in shell command/summary for `..` traversal or symlink escapes.
+    // Check path-like tokens in shell command/summary for `..` traversal, symlink escapes,
+    // or single-segment basenames run from the parent directory (e.g. `ls example-lab`).
     if !proj_paths.is_empty() {
+        let basenames: Vec<String> = proj_paths
+            .iter()
+            .filter_map(|p| {
+                let name = p.rsplit('/').next().unwrap_or(p);
+                if name.len() >= 3 {
+                    Some(name.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect();
         let combined = format!("{} {}", ev.command, ev.raw_input_summary);
         for tok in combined.split_whitespace() {
-            let clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ';' | ',' | ')' | '('));
-            if clean.contains('/') || clean.contains('\\') || clean.contains("..") {
+            let mut clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ';' | ',' | ')' | '('));
+            // Strip PowerShell named-param prefixes such as `-Path:foo`
+            if let Some((_, rhs)) = clean.split_once(':') {
+                if clean.starts_with('-') && !rhs.is_empty() {
+                    clean = rhs.trim_matches(|c: char| matches!(c, '"' | '\''));
+                }
+            }
+            let clean_cmp = if cfg!(windows) {
+                clean.to_ascii_lowercase()
+            } else {
+                clean.to_string()
+            };
+            let matches_basename =
+                !ev.workspace.trim().is_empty() && basenames.iter().any(|b| b == &clean_cmp);
+            if clean.contains('/') || clean.contains('\\') || clean.contains("..") || matches_basename {
                 for variant in resolve_event_paths(clean, &ev.workspace) {
                     if proj_paths.iter().any(|np| path_matches_boundary(&variant, np)) {
                         return true;
@@ -1527,8 +1552,8 @@ pub fn cmd_vault(
 ) -> Result<(), String> {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("list");
     match sub {
-        "add" => cmd_vault_add(&args[1..], state_dir),
-        "list" | "status" => cmd_vault_status(&args[1..], state_dir),
+        "add" => cmd_vault_add(&args[1..], state_dir, home),
+        "list" | "status" => cmd_vault_status(&args[1..], state_dir, home),
         "lock-git" => cmd_vault_lock_git(&args[1..], state_dir),
         "init-rules" => cmd_vault_init_rules(&args[1..], state_dir),
         "init-ignore" => cmd_vault_init_ignore(&args[1..], state_dir),
@@ -1568,7 +1593,78 @@ fn print_vault_help() {
     );
 }
 
-fn cmd_vault_add(args: &[String], state_dir: &Path) -> Result<(), String> {
+/// Inspect whether APH PreToolUse hook is actually wired in a local client's config file.
+pub fn inspect_agent_hook_wiring(home: &Path, agent: &str) -> (&'static str, String) {
+    let canon = canonical_agent_name(agent);
+    match canon.as_str() {
+        "codex" => {
+            let path = home.join(".codex").join("hooks.json");
+            let Ok(raw) = fs::read_to_string(&path) else {
+                return ("UNWIRED", format!("{} missing", path.display()));
+            };
+            let lower = raw.to_ascii_lowercase();
+            if lower.contains("aph") && lower.contains("check") && lower.contains("codex") {
+                ("WIRED", path.display().to_string())
+            } else {
+                ("UNWIRED", format!("no APH entry in {}", path.display()))
+            }
+        }
+        "claude-code" => {
+            let path = home.join(".claude").join("settings.json");
+            let Ok(raw) = fs::read_to_string(&path) else {
+                return ("UNWIRED", format!("{} missing", path.display()));
+            };
+            let lower = raw.to_ascii_lowercase();
+            if lower.contains("aph") && lower.contains("check") && lower.contains("claude") {
+                ("WIRED", path.display().to_string())
+            } else {
+                ("UNWIRED", format!("no APH entry in {}", path.display()))
+            }
+        }
+        "antigravity" => {
+            let path = home.join(".gemini").join("antigravity").join("hooks.json");
+            let Ok(raw) = fs::read_to_string(&path) else {
+                return ("UNWIRED", format!("{} missing", path.display()));
+            };
+            let lower = raw.to_ascii_lowercase();
+            if lower.contains("aph") && lower.contains("check") {
+                ("WIRED", path.display().to_string())
+            } else {
+                ("UNWIRED", format!("no APH entry in {}", path.display()))
+            }
+        }
+        _ => ("MANUAL", "verify client hook adapter".to_string()),
+    }
+}
+
+fn print_unauthorized_wiring_warnings(cfg: &VaultConfig, home: &Path) {
+    let checks = [
+        ("codex", home.join(".codex")),
+        ("claude-code", home.join(".claude")),
+    ];
+    for (agent, dir) in checks {
+        if !dir.is_dir() {
+            continue;
+        }
+        let blocked_by_any = cfg
+            .projects
+            .iter()
+            .any(|p| p.enabled && !p.is_agent_name_allowed(agent));
+        if !blocked_by_any {
+            continue;
+        }
+        let (state, detail) = inspect_agent_hook_wiring(home, agent);
+        if state == "UNWIRED" {
+            println!(
+                "  [WARN] hook_wiring : {agent} UNWIRED ({detail}) — 运行 `aph install --agent {agent} --apply` 以真正拦截!"
+            );
+        } else {
+            println!("  [OK]   hook_wiring : {agent} {state} ({detail})");
+        }
+    }
+}
+
+fn cmd_vault_add(args: &[String], state_dir: &Path, home: &Path) -> Result<(), String> {
     let Some(id) = args.first().map(|s| s.trim()) else {
         return Err("用法 / Usage: aph vault add <id> --path <dir> [--keyword <kw>...] [--allow-agent <agent>...] [--no-popup]".to_string());
     };
@@ -1666,6 +1762,7 @@ fn cmd_vault_add(args: &[String], state_dir: &Path) -> Result<(), String> {
         cfg_path.display()
     );
     println!("  安全提示: 已收紧本机权限并更新 vault.fnv1a 完整性摘要；切勿提交到 Git。");
+    print_unauthorized_wiring_warnings(&cfg, home);
     Ok(())
 }
 
@@ -1698,7 +1795,7 @@ pub fn detect_cloud_sync_risk(path: &str) -> Option<&'static str> {
     None
 }
 
-fn cmd_vault_status(args: &[String], state_dir: &Path) -> Result<(), String> {
+fn cmd_vault_status(args: &[String], state_dir: &Path, home: &Path) -> Result<(), String> {
     let show_keywords = args.iter().any(|a| a == "--show-keywords");
     let cfg_path = default_vault_config_path(state_dir);
     let cfg = load_vault_config(state_dir);
@@ -1715,6 +1812,7 @@ fn cmd_vault_status(args: &[String], state_dir: &Path) -> Result<(), String> {
         println!("  Projects: 0 (运行 `aph vault add <id> --path <dir> --allow-agent <agent>` 添加)");
         return Ok(());
     }
+    print_unauthorized_wiring_warnings(&cfg, home);
 
     for proj in &cfg.projects {
         let kw_display = if show_keywords {
@@ -2651,6 +2749,49 @@ fn read_process_cwd(pid: u32) -> Option<String> {
     }
 }
 
+fn read_new_vault_denies(audit_log: &Path, offset: &mut u64) -> Vec<(String, String, String)> {
+    let Ok(mut f) = File::open(audit_log) else {
+        return Vec::new();
+    };
+    let Ok(meta) = f.metadata() else {
+        return Vec::new();
+    };
+    let len = meta.len();
+    if len < *offset {
+        *offset = 0;
+    }
+    if len == *offset {
+        return Vec::new();
+    }
+    if f.seek(SeekFrom::Start(*offset)).is_err() {
+        return Vec::new();
+    }
+    let mut chunk = String::new();
+    if f.read_to_string(&mut chunk).is_err() {
+        return Vec::new();
+    }
+    *offset = len;
+
+    let mut hits = Vec::new();
+    for line in chunk.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(val) = aph_core::parse_json(trimmed) else {
+            continue;
+        };
+        let decision = val.get_str("decision").unwrap_or("");
+        let rule_id = val.get_str("rule_id").unwrap_or("");
+        if decision == "deny" && rule_id.starts_with("VAULT-") {
+            let agent = val.get_str("agent").unwrap_or("unknown").to_string();
+            let tool = val.get_str("tool").unwrap_or("unknown").to_string();
+            hits.push((agent, tool, rule_id.to_string()));
+        }
+    }
+    hits
+}
+
 fn cmd_vault_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<(), String> {
     let mut interval_secs: u64 = 3;
     let mut kill_unauthorized = false;
@@ -2693,6 +2834,7 @@ fn cmd_vault_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Resul
     let ui = TermUi::detect(no_color);
     let started = Instant::now();
     let mut alerted: BTreeSet<(u32, String)> = BTreeSet::new();
+    let mut audit_offset: u64 = fs::metadata(audit_log).map(|m| m.len()).unwrap_or(0);
     let mut tick: usize = 0;
     let my_pid = std::process::id();
 
@@ -2783,6 +2925,7 @@ fn cmd_vault_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Resul
                     audit_id: format!("vault-pid-{}", proc_entry.pid),
                 };
                 let _ = write_audit_entry(audit_log, &ev, &dec, &AuditConfig::default());
+                audit_offset = fs::metadata(audit_log).map(|m| m.len()).unwrap_or(audit_offset);
 
                 if !no_popup && proj.popup_on_violation {
                     spawn_native_popup("APH Vault 机密预警", &msg);
@@ -2794,6 +2937,16 @@ fn cmd_vault_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Resul
                         ui.amber(&format!("    -> 已请求终止进程 pid={}", proc_entry.pid))
                     );
                 }
+            }
+        }
+
+        // Non-blocking popup relay: tail redacted VAULT-* denies written by fast `aph check` hooks.
+        for (agent, tool, rule_id) in read_new_vault_denies(audit_log, &mut audit_offset) {
+            round_alerts += 1;
+            let msg = format!("[{rule_id}] 已拦截智能体 '{agent}' 调用 '{tool}' 访问机密项目");
+            println!("{}", ui.red(&format!("  [HOOK-DENY] {msg}")));
+            if !no_popup {
+                spawn_native_popup("APH Vault 机密拦截", &msg);
             }
         }
 
@@ -3305,6 +3458,7 @@ mod tests {
                 "--no-popup".into(),
             ],
             &state_dir,
+            &dir,
         )
         .expect("vault add");
 
@@ -3382,6 +3536,7 @@ mod tests {
                 "--no-popup".into(),
             ],
             &state_dir,
+            &dir,
         )
         .unwrap();
 
@@ -3507,6 +3662,7 @@ mod tests {
                 "--no-popup".into(),
             ],
             &state_dir,
+            &dir,
         )
         .unwrap();
 
@@ -3525,6 +3681,119 @@ mod tests {
         let xml = fs::read_to_string(&wsb_out).unwrap();
         assert!(xml.contains("<Networking>Disable</Networking>"));
         assert!(xml.contains("<ClipboardRedirection>Disable</ClipboardRedirection>"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn blocks_parent_dir_relative_basename_commands() {
+        let vault = sample_vault();
+        for cmd in [
+            "ls example-lab",
+            "cd example-lab",
+            "Get-ChildItem -Path:example-lab",
+        ] {
+            let hit = evaluate_vault_rules(
+                &mk_ev(AgentKind::Codex, "shell", cmd, "", "/secure"),
+                &vault,
+                "bn1",
+            )
+            .unwrap_or_else(|| panic!("expected VAULT-AGENT-001 for {cmd}"));
+            assert_eq!(hit.0.rule_id, "VAULT-AGENT-001");
+        }
+        // Unrelated basename stays allowed
+        assert!(evaluate_vault_rules(
+            &mk_ev(AgentKind::Codex, "shell", "ls other-repo", "", "/secure"),
+            &vault,
+            "bn2",
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn blocks_codex_session_start_and_user_prompt_submit() {
+        let vault = sample_vault();
+        let ss = NormalizedEvent {
+            agent: AgentKind::Codex,
+            event: HookEventKind::SessionStart,
+            session_id: "s1".into(),
+            tool: "session_start".into(),
+            command: String::new(),
+            file_path: String::new(),
+            pattern: String::new(),
+            url: String::new(),
+            raw_input_summary: "/secure/example-lab".into(),
+            workspace: "/secure/example-lab".into(),
+            profile: "research".into(),
+        };
+        let ss_hit = evaluate_vault_rules(&ss, &vault, "ss1").expect("SessionStart deny");
+        assert_eq!(ss_hit.0.rule_id, "VAULT-AGENT-001");
+
+        let ups = NormalizedEvent {
+            agent: AgentKind::Codex,
+            event: HookEventKind::UserPromptSubmit,
+            session_id: "s2".into(),
+            tool: "user_prompt_submit".into(),
+            command: String::new(),
+            file_path: String::new(),
+            pattern: String::new(),
+            url: String::new(),
+            raw_input_summary: "please inspect alpha-codename".into(),
+            workspace: "/other".into(),
+            profile: "research".into(),
+        };
+        let ups_hit = evaluate_vault_rules(&ups, &vault, "ups1").expect("UserPromptSubmit deny");
+        assert_eq!(ups_hit.0.rule_id, "VAULT-AGENT-001");
+    }
+
+    #[test]
+    fn inspects_codex_and_claude_hook_wiring() {
+        let dir = make_temp_dir("wiring");
+        let home = dir.join("home");
+        fs::create_dir_all(home.join(".codex")).unwrap();
+        fs::create_dir_all(home.join(".claude")).unwrap();
+
+        assert_eq!(inspect_agent_hook_wiring(&home, "codex").0, "UNWIRED");
+        assert_eq!(inspect_agent_hook_wiring(&home, "claude-code").0, "UNWIRED");
+
+        fs::write(
+            home.join(".codex").join("hooks.json"),
+            r#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"aph check --agent codex"}]}]}}"#,
+        )
+        .unwrap();
+        fs::write(
+            home.join(".claude").join("settings.json"),
+            r#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"aph check --agent claude-code"}]}]}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(inspect_agent_hook_wiring(&home, "codex").0, "WIRED");
+        assert_eq!(inspect_agent_hook_wiring(&home, "claude-code").0, "WIRED");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watch_audit_tail_detects_new_vault_deny_lines() {
+        let dir = make_temp_dir("audit_tail");
+        let log = dir.join("audit.jsonl");
+        fs::write(
+            &log,
+            "{\"agent\":\"codex\",\"tool\":\"read_file\",\"decision\":\"deny\",\"rule_id\":\"VAULT-AGENT-001\"}\n",
+        )
+        .unwrap();
+        let mut offset = fs::metadata(&log).unwrap().len();
+        assert!(read_new_vault_denies(&log, &mut offset).is_empty());
+
+        let mut content = fs::read_to_string(&log).unwrap();
+        content.push_str("{\"agent\":\"codex\",\"tool\":\"Bash\",\"decision\":\"allow\",\"rule_id\":\"ALLOW-000\"}\n");
+        content.push_str("{\"agent\":\"codex\",\"tool\":\"Bash\",\"decision\":\"deny\",\"rule_id\":\"VAULT-AGENT-001\"}\n");
+        fs::write(&log, content).unwrap();
+
+        let hits = read_new_vault_denies(&log, &mut offset);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0], ("codex".to_string(), "Bash".to_string(), "VAULT-AGENT-001".to_string()));
+        assert!(read_new_vault_denies(&log, &mut offset).is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }

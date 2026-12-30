@@ -117,6 +117,8 @@ agents! {
 /// Lifecycle event normalized across agents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookEventKind {
+    SessionStart,
+    UserPromptSubmit,
     PreToolUse,
     PostToolUse,
     Stop,
@@ -125,6 +127,8 @@ pub enum HookEventKind {
 impl HookEventKind {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "session_start" | "sessionstart" => Ok(Self::SessionStart),
+            "user_prompt_submit" | "userpromptsubmit" => Ok(Self::UserPromptSubmit),
             "pre_tool_use" | "pretooluse" => Ok(Self::PreToolUse),
             "post_tool_use" | "posttooluse" => Ok(Self::PostToolUse),
             "stop" => Ok(Self::Stop),
@@ -134,6 +138,8 @@ impl HookEventKind {
 
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::SessionStart => "session_start",
+            Self::UserPromptSubmit => "user_prompt_submit",
             Self::PreToolUse => "pre_tool_use",
             Self::PostToolUse => "post_tool_use",
             Self::Stop => "stop",
@@ -220,10 +226,15 @@ impl PolicyDecision {
         )
     }
 
-    /// Format decision for a specific Agent's hook wire contract.
+    /// Format decision for a specific Agent's hook wire contract (PreToolUse default).
     pub fn format_for_agent(&self, agent: AgentKind) -> String {
+        self.format_for_agent_event(agent, HookEventKind::PreToolUse)
+    }
+
+    /// Format decision for a specific Agent and lifecycle event wire contract.
+    pub fn format_for_agent_event(&self, agent: AgentKind, event: HookEventKind) -> String {
         match agent {
-            AgentKind::ClaudeCode => {
+            AgentKind::ClaudeCode | AgentKind::Codex => {
                 if self.decision == DecisionKind::Allow {
                     return "{}".to_string();
                 }
@@ -232,16 +243,32 @@ impl PolicyDecision {
                 } else {
                     "⚠️"
                 };
+                let combined_reason = format!(
+                    "[{}] {} | {}",
+                    self.rule_id, self.reason_zh, self.reason
+                );
                 let sys_msg = format!(
                     "{icon} [{}] {} ({}) | {}",
                     self.rule_id, self.reason_zh, self.hook_name, self.reason
                 );
-                format!(
-                    "{{\"systemMessage\":\"{}\",\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"{}\",\"permissionDecisionReason\":\"{}\"}}}}",
-                    json_escape(&sys_msg),
-                    json_escape(self.decision.as_str()),
-                    json_escape(&format!("[{}] {}", self.rule_id, self.reason))
-                )
+                match event {
+                    HookEventKind::SessionStart => format!(
+                        "{{\"continue\":false,\"stopReason\":\"{}\",\"systemMessage\":\"{}\"}}",
+                        json_escape(&combined_reason),
+                        json_escape(&sys_msg)
+                    ),
+                    HookEventKind::UserPromptSubmit => format!(
+                        "{{\"decision\":\"block\",\"reason\":\"{}\",\"systemMessage\":\"{}\"}}",
+                        json_escape(&combined_reason),
+                        json_escape(&sys_msg)
+                    ),
+                    _ => format!(
+                        "{{\"systemMessage\":\"{}\",\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"{}\",\"permissionDecisionReason\":\"{}\"}}}}",
+                        json_escape(&sys_msg),
+                        json_escape(self.decision.as_str()),
+                        json_escape(&combined_reason)
+                    ),
+                }
             }
             AgentKind::Antigravity => {
                 // Antigravity strict protojson PreToolUse schema: only known camelCase keys.
@@ -308,6 +335,72 @@ impl JsonValue {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Serialize this JSON value with deterministic 2-space indentation.
+    pub fn to_pretty_json(&self) -> String {
+        let mut out = String::new();
+        self.write_pretty(&mut out, 0);
+        out
+    }
+
+    fn write_pretty(&self, out: &mut String, indent: usize) {
+        match self {
+            Self::Null => out.push_str("null"),
+            Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Self::Number(n) => out.push_str(n),
+            Self::Str(s) => {
+                out.push('"');
+                out.push_str(&json_escape(s));
+                out.push('"');
+            }
+            Self::Array(arr) => {
+                if arr.is_empty() {
+                    out.push_str("[]");
+                    return;
+                }
+                out.push_str("[\n");
+                for (idx, item) in arr.iter().enumerate() {
+                    for _ in 0..(indent + 2) {
+                        out.push(' ');
+                    }
+                    item.write_pretty(out, indent + 2);
+                    if idx + 1 < arr.len() {
+                        out.push(',');
+                    }
+                    out.push('\n');
+                }
+                for _ in 0..indent {
+                    out.push(' ');
+                }
+                out.push(']');
+            }
+            Self::Object(map) => {
+                if map.is_empty() {
+                    out.push_str("{}");
+                    return;
+                }
+                out.push_str("{\n");
+                let len = map.len();
+                for (idx, (k, v)) in map.iter().enumerate() {
+                    for _ in 0..(indent + 2) {
+                        out.push(' ');
+                    }
+                    out.push('"');
+                    out.push_str(&json_escape(k));
+                    out.push_str("\": ");
+                    v.write_pretty(out, indent + 2);
+                    if idx + 1 < len {
+                        out.push(',');
+                    }
+                    out.push('\n');
+                }
+                for _ in 0..indent {
+                    out.push(' ');
+                }
+                out.push('}');
+            }
         }
     }
 }
@@ -655,6 +748,15 @@ pub fn normalize_payload(
     } else if let Some(name) = val.get_str("tool") {
         let args = obj.get("input").unwrap_or(&val);
         (name.to_string(), args)
+    } else if matches!(event, HookEventKind::SessionStart | HookEventKind::UserPromptSubmit)
+        || obj.contains_key("prompt")
+        || obj.contains_key("user_prompt")
+    {
+        let synthetic = match event {
+            HookEventKind::SessionStart => "session_start",
+            _ => "user_prompt_submit",
+        };
+        (synthetic.to_string(), &val)
     } else {
         return Err(JsonError {
             message: "Missing tool identifier (expected tool, tool_name, or toolCall.name)".to_string(),
@@ -681,7 +783,20 @@ pub fn normalize_payload(
     let pattern = first_str(input_val, &["pattern", "Query", "query"]);
     let url = first_str(input_val, &["url", "Url", "endpoint", "destination"]);
 
+    let prompt_from_input = first_str(input_val, &["prompt", "user_prompt", "message", "text"]);
+    let prompt = if !prompt_from_input.is_empty() {
+        prompt_from_input
+    } else {
+        first_str(&val, &["prompt", "user_prompt", "message", "text"])
+    };
+
     let mut all_strs = Vec::new();
+    if !prompt.is_empty() {
+        all_strs.push(prompt);
+    }
+    if !workspace.is_empty() {
+        all_strs.push(workspace.clone());
+    }
     input_val.flatten_strings(&mut all_strs);
     let raw_input_summary = all_strs.join(" ");
 
@@ -702,8 +817,15 @@ pub fn normalize_payload(
 
 fn first_str(val: &JsonValue, keys: &[&str]) -> String {
     for k in keys {
-        if let Some(s) = val.get_str(k) {
-            return s.to_string();
+        match val.get(k) {
+            Some(JsonValue::Str(s)) => return s.to_string(),
+            Some(JsonValue::Array(items)) => {
+                let parts: Vec<&str> = items.iter().filter_map(|i| i.as_str()).collect();
+                if !parts.is_empty() {
+                    return parts.join(" ");
+                }
+            }
+            _ => {}
         }
     }
     String::new()
@@ -784,5 +906,75 @@ mod tests {
         assert_eq!(AgentKind::parse("grok").unwrap(), AgentKind::GrokBuild);
         assert_eq!(AgentKind::parse("grok-build").unwrap(), AgentKind::GrokBuild);
         assert_eq!(AgentKind::parse("generic").unwrap(), AgentKind::Generic);
+    }
+
+    #[test]
+    fn codex_session_prompt_and_pretool_wire_formats() {
+        // SessionStart without tool_name
+        let ss = normalize_payload(
+            r#"{"hook_event_name":"SessionStart","cwd":"/secure/example-lab","source":"startup"}"#,
+            AgentKind::Codex,
+            HookEventKind::SessionStart,
+            "research",
+        )
+        .expect("parse SessionStart");
+        assert_eq!(ss.event, HookEventKind::SessionStart);
+        assert_eq!(ss.tool, "session_start");
+        assert_eq!(ss.workspace, "/secure/example-lab");
+
+        // UserPromptSubmit without tool_name
+        let ups = normalize_payload(
+            r#"{"hook_event_name":"UserPromptSubmit","cwd":"/other","prompt":"read /secure/example-lab"}"#,
+            AgentKind::Codex,
+            HookEventKind::UserPromptSubmit,
+            "research",
+        )
+        .expect("parse UserPromptSubmit");
+        assert_eq!(ups.event, HookEventKind::UserPromptSubmit);
+        assert_eq!(ups.tool, "user_prompt_submit");
+        assert!(ups.raw_input_summary.contains("/secure/example-lab"));
+
+        // PreToolUse with array-form command
+        let pt = normalize_payload(
+            r#"{"hook_event_name":"PreToolUse","cwd":"/other","tool_name":"shell","tool_input":{"command":["powershell","-Command","Get-Content secret.md"]}}"#,
+            AgentKind::Codex,
+            HookEventKind::PreToolUse,
+            "research",
+        )
+        .expect("parse PreToolUse array cmd");
+        assert_eq!(pt.command, "powershell -Command Get-Content secret.md");
+
+        let deny = PolicyDecision {
+            decision: DecisionKind::Deny,
+            rule_id: "VAULT-AGENT-001".to_string(),
+            category: "vault_access".to_string(),
+            hook_name: "vault-agent-allowlist".to_string(),
+            reason: "Blocked".to_string(),
+            reason_zh: "已拦截".to_string(),
+            audit_id: "e1".to_string(),
+        };
+
+        let ss_json = parse_json(&deny.format_for_agent_event(AgentKind::Codex, HookEventKind::SessionStart)).unwrap();
+        assert_eq!(ss_json.get("continue"), Some(&JsonValue::Bool(false)));
+        assert!(ss_json.get_str("stopReason").unwrap().contains("VAULT-AGENT-001"));
+
+        let ups_json = parse_json(&deny.format_for_agent_event(AgentKind::Codex, HookEventKind::UserPromptSubmit)).unwrap();
+        assert_eq!(ups_json.get_str("decision"), Some("block"));
+
+        let pt_json = parse_json(&deny.format_for_agent_event(AgentKind::Codex, HookEventKind::PreToolUse)).unwrap();
+        let hso = pt_json.get("hookSpecificOutput").expect("hookSpecificOutput");
+        assert_eq!(hso.get_str("hookEventName"), Some("PreToolUse"));
+        assert_eq!(hso.get_str("permissionDecision"), Some("deny"));
+
+        assert_eq!(
+            PolicyDecision::allow("ok".into()).format_for_agent_event(AgentKind::Codex, HookEventKind::PreToolUse),
+            "{}"
+        );
+
+        // to_pretty_json round-trip
+        let orig = parse_json(r#"{"a":1,"b":[true,null,"x"],"c":{"nested":"hi"}}"#).unwrap();
+        let pretty = orig.to_pretty_json();
+        assert!(pretty.contains('\n'));
+        assert_eq!(parse_json(&pretty).unwrap(), orig);
     }
 }

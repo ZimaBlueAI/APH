@@ -157,6 +157,32 @@ aph notify-octarus --url http://127.0.0.1:8080 --rule READ-SNOOP-001 --severity 
 
 诚实边界：`aph net-watch` 仅观察 IP/端口与本机 DNS 缓存，无法透视 HTTPS/TLS 加密包内字段；抓「只读偷看」需要启用系统级审计（`audit-setup`）并由管理员授权；彻底阻止读取敏感目录应使用 `aph sandbox` 提供的操作系统隔离。
 
+## 机密项目保险库与 Hook 接线（v0.5）
+
+仅运行 `aph vault add` 不会自动拦截未接入 Hook 的客户端。完整启用流程（以下均为通用占位符，真实配置仅存本机 `~/.aph/confidential-projects.toml`）：
+
+```sh
+# 1) 登记机密项目并指定允许的 Agent 白名单
+aph vault add example_lab --path /path/to/project --keyword "codename-alpha" --allow-agent antigravity
+
+# 2) 将 APH Hook 真实合并写入客户端配置（自动备份为 .aph.bak，不覆盖现有脚本）
+aph install --agent codex --apply        # 写入 ~/.codex/hooks.json（SessionStart/UserPromptSubmit/PreToolUse）
+aph install --agent claude-code --apply  # 写入 ~/.claude/settings.json（不改动 ~/.claude/hooks/*.sh）
+
+# 3) Codex 0.180+ 必做：在 Codex 内运行 /hooks 审查并信任全部 3 条 APH 条目
+#    注意：未信任的 Hook 即使在 --yolo 模式下也会被静默跳过；
+#    若旧后台 app-server 守护进程未重载 hooks.json，请完全重启 Codex 后再执行 /hooks。
+
+# 4) 核对接线状态，并按需加固 Git 传输层、防索引忽略与离线沙箱
+aph vault status                         # 确认未授权客户端显示 hook_wiring : WIRED
+aph vault lock-git example_lab --apply
+aph vault init-ignore example_lab --apply
+aph vault sandbox example_lab
+aph vault watch                          # 可选：在独立终端异步弹出拦截提醒，不阻塞 Hook
+```
+
+> **提示**：同步 `aph check` 默认毫秒级返回 JSON（不直接弹出 GUI 对话框，防止宿主机等待弹窗导致 10s 超时 fail-open）；桌面弹窗统一由独立运行的 `aph vault watch` 订阅 `audit.jsonl` 触发。详情见 [用户手册 §10](docs/user-guide.html#vault) 与 [最佳实践 · 场景 9](docs/best-practices.html#vault-wiring)。
+
 ## 检查与维护会话日志
 
 第一条命令统计文件大小并列出最大的五个文件，跳过敏感内容扫描。第二条检查潜在泄露，报告高危及以上的发现。

@@ -2,7 +2,7 @@
 
 use aph_audit::write_audit_entry;
 use aph_core::{
-    json_escape, normalize_payload, parse_json, AgentKind, DecisionKind, HookEventKind,
+    json_escape, normalize_payload, parse_json, AgentKind, DecisionKind, HookEventKind, JsonValue,
     NormalizedEvent, PolicyDecision,
 };
 use aph_detector::{compact_tool_output, evaluate_event};
@@ -461,7 +461,7 @@ fn cmd_install(args: &[String]) {
         ),
         AgentKind::Codex => (
             "adapters/codex/codex-adapter.example.json",
-            "兼容提示：Codex 最新版本 Hook 协议尚未实机验证，请先验证再启用。",
+            "适配说明：codex-cli 0.180.0 已支持 ~/.codex/hooks.json（SessionStart / UserPromptSubmit / PreToolUse）；--apply 将合并写入并在首次启动时提示 /hooks 信任确认。",
         ),
         AgentKind::Antigravity => (
             "adapters/antigravity/hooks.json",
@@ -512,6 +512,34 @@ fn cmd_install(args: &[String]) {
         eprintln!("创建目录失败 / Failed to create {}: {e}", state_dir.display());
         process::exit(1);
     }
+
+    let aph_bin = resolve_installed_aph_bin(&state_dir);
+    match agent {
+        AgentKind::Codex => match install_codex_hooks(&home_dir(), &aph_bin) {
+            Ok(p) => {
+                println!("已写入 Codex Hook 配置 / Wired Codex hooks -> {}", p.display());
+                println!("  1) 请在 Codex 内运行 `/hooks`，审查并信任全部 3 条 APH 条目（未信任 Hook 即使在 --yolo 下也会被静默跳过）。");
+                println!("  2) 若 `/hooks` 未列出它们（旧版后台 app-server 守护进程未重载），请完全重启 Codex 后再运行 `/hooks`。");
+                println!("  3) 运行 `aph vault status` 确认 `hook_wiring : codex WIRED`（如需桌面弹窗提醒，可在独立终端运行 `aph vault watch`）。");
+            }
+            Err(e) => {
+                eprintln!("写入 Codex Hook 失败 / Failed wiring Codex hooks: {e}");
+                process::exit(1);
+            }
+        },
+        AgentKind::ClaudeCode => match install_claude_hooks(&home_dir(), &aph_bin) {
+            Ok(p) => {
+                println!("已合并写入 Claude Code Hook 配置 / Wired Claude Code hooks -> {}", p.display());
+                println!("  安全提示: 原有 ~/.claude/hooks/ 脚本保持未改动，已保留现有 env/permissions/hooks。");
+            }
+            Err(e) => {
+                eprintln!("写入 Claude Code Hook 失败 / Failed wiring Claude Code hooks: {e}");
+                process::exit(1);
+            }
+        },
+        _ => {}
+    }
+
     let install_rec = state_dir.join(format!("installed_{}.txt", agent.as_str()));
     let content = format!(
         "agent={}\nadapter={}\nnote=existing hooks untouched\n",
@@ -852,6 +880,7 @@ fn cmd_check(args: &[String]) {
     let mut policy_path: Option<PathBuf> = None;
     let mut audit_path: Option<PathBuf> = None;
     let mut profile = active_profile_name();
+    let mut allow_popup = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -885,6 +914,10 @@ fn cmd_check(args: &[String]) {
             "--profile" if i + 1 < args.len() => {
                 profile = args[i + 1].clone();
                 i += 2;
+            }
+            "--popup" => {
+                allow_popup = true;
+                i += 1;
             }
             other => {
                 fail_closed(agent, "CLI-ARG", &format!("Unknown flag: {other}"));
@@ -932,10 +965,16 @@ fn cmd_check(args: &[String]) {
     );
 
     let vault_cfg = vault::load_vault_config(&aph_state_dir());
+    let is_lifecycle_event = matches!(
+        ev.event,
+        HookEventKind::SessionStart | HookEventKind::UserPromptSubmit
+    );
     let (decision, vault_popup) = if let Some((v_dec, should_popup, _proj_id)) =
         vault::evaluate_vault_rules_with_state(&ev, &vault_cfg, Some(&aph_state_dir()), &audit_id)
     {
         (v_dec, should_popup)
+    } else if is_lifecycle_event {
+        (PolicyDecision::allow(audit_id), false)
     } else {
         (evaluate_event(&ev, &cfg, audit_id), false)
     };
@@ -943,7 +982,7 @@ fn cmd_check(args: &[String]) {
         .as_ref()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(aph_state_dir);
-    let decision = if ev.session_id == "test" {
+    let decision = if ev.session_id == "test" || is_lifecycle_event {
         decision
     } else {
         gate::apply_trifecta_guard(&trifecta_state_dir.join("trifecta_state.tsv"), &ev, decision)
@@ -952,7 +991,8 @@ fn cmd_check(args: &[String]) {
     let log_file = audit_path.unwrap_or_else(default_audit_log_path);
     let _ = write_audit_entry(&log_file, &ev, &decision, &cfg.audit);
 
-    if vault_popup
+    if allow_popup
+        && vault_popup
         && ev.session_id != "test"
         && ev.session_id != "self-test"
         && !vault::popup_disabled()
@@ -965,11 +1005,15 @@ fn cmd_check(args: &[String]) {
 
     let out = match format_mode.as_str() {
         "standard" => decision.to_standard_json(),
-        "claude" | "claude-code" | "claude_code" => decision.format_for_agent(AgentKind::ClaudeCode),
-        "antigravity" | "agy" => decision.format_for_agent(AgentKind::Antigravity),
-        _ => decision.format_for_agent(ev.agent),
+        "codex" => decision.format_for_agent_event(AgentKind::Codex, ev.event),
+        "claude" | "claude-code" | "claude_code" => {
+            decision.format_for_agent_event(AgentKind::ClaudeCode, ev.event)
+        }
+        "antigravity" | "agy" => decision.format_for_agent_event(AgentKind::Antigravity, ev.event),
+        _ => decision.format_for_agent_event(ev.agent, ev.event),
     };
     println!("{out}");
+    let _ = std::io::Write::flush(&mut io::stdout());
 }
 
 fn cmd_sanitize(args: &[String]) {
@@ -1030,9 +1074,193 @@ fn fail_closed(agent: AgentKind, rule_id: &str, msg: &str) -> ! {
     process::exit(0);
 }
 
+fn resolve_installed_aph_bin(state_dir: &Path) -> PathBuf {
+    let bin_name = if cfg!(windows) { "aph.exe" } else { "aph" };
+    let candidate = state_dir.join("bin").join(bin_name);
+    if candidate.is_file() {
+        return candidate;
+    }
+    env::current_exe().unwrap_or_else(|_| PathBuf::from(bin_name))
+}
+
+fn format_hook_command(aph_bin: &Path, agent: &str, event: &str) -> (String, String) {
+    let raw = aph_bin.to_string_lossy();
+    let posix_raw = raw.replace('\\', "/");
+    let has_space = raw.chars().any(|c| c.is_whitespace());
+    let posix_cmd = if has_space {
+        format!("'{posix_raw}' check --agent {agent} --event {event}")
+    } else {
+        format!("{posix_raw} check --agent {agent} --event {event}")
+    };
+    let win_cmd = if has_space {
+        format!("cmd /c \"\\\"{raw}\\\" check --agent {agent} --event {event}\"")
+    } else {
+        format!("{raw} check --agent {agent} --event {event}")
+    };
+    (posix_cmd, win_cmd)
+}
+
+fn array_contains_substr(arr: &[JsonValue], needle: &str) -> bool {
+    let needle_l = needle.to_ascii_lowercase();
+    let mut strs = Vec::new();
+    for item in arr {
+        item.flatten_strings(&mut strs);
+    }
+    strs.iter()
+        .any(|s| s.to_ascii_lowercase().contains(&needle_l))
+}
+
+fn make_hook_group(
+    matcher: Option<&str>,
+    posix_cmd: String,
+    win_cmd: Option<String>,
+    status_msg: &str,
+) -> JsonValue {
+    let mut handler = std::collections::BTreeMap::new();
+    handler.insert("type".to_string(), JsonValue::Str("command".to_string()));
+    handler.insert("command".to_string(), JsonValue::Str(posix_cmd));
+    if let Some(wc) = win_cmd {
+        handler.insert("commandWindows".to_string(), JsonValue::Str(wc));
+    }
+    handler.insert("timeout".to_string(), JsonValue::Number("10".to_string()));
+    handler.insert(
+        "statusMessage".to_string(),
+        JsonValue::Str(status_msg.to_string()),
+    );
+
+    let mut group = std::collections::BTreeMap::new();
+    if let Some(m) = matcher {
+        group.insert("matcher".to_string(), JsonValue::Str(m.to_string()));
+    }
+    group.insert(
+        "hooks".to_string(),
+        JsonValue::Array(vec![JsonValue::Object(handler)]),
+    );
+    JsonValue::Object(group)
+}
+
+fn merge_hook_event(
+    hooks_map: &mut std::collections::BTreeMap<String, JsonValue>,
+    event_key: &str,
+    dedup_needle: &str,
+    group: JsonValue,
+) {
+    let entry = hooks_map
+        .entry(event_key.to_string())
+        .or_insert_with(|| JsonValue::Array(Vec::new()));
+    if let JsonValue::Array(ref mut arr) = entry {
+        if !array_contains_substr(arr, dedup_needle) {
+            arr.push(group);
+        }
+    }
+}
+
+fn load_or_init_json_object(target: &Path, backup_ext: &str) -> Result<JsonValue, String> {
+    if !target.exists() {
+        return Ok(JsonValue::Object(std::collections::BTreeMap::new()));
+    }
+    let backup = PathBuf::from(format!("{}.{backup_ext}", target.display()));
+    let _ = fs::copy(target, &backup);
+    let raw = fs::read_to_string(target)
+        .map_err(|e| format!("读取 {} 失败: {e}", target.display()))?;
+    let parsed = parse_json(&raw)
+        .map_err(|e| format!("解析 {} 失败: {e}", target.display()))?;
+    match parsed {
+        JsonValue::Object(_) => Ok(parsed),
+        _ => Err(format!("{} 根节点必须为 JSON 对象", target.display())),
+    }
+}
+
+fn install_codex_hooks(home: &Path, aph_bin: &Path) -> Result<PathBuf, String> {
+    let codex_dir = home.join(".codex");
+    fs::create_dir_all(&codex_dir)
+        .map_err(|e| format!("创建 {} 失败: {e}", codex_dir.display()))?;
+    let target = codex_dir.join("hooks.json");
+    let mut root = load_or_init_json_object(&target, "aph.bak")?;
+
+    let JsonValue::Object(ref mut root_map) = root else {
+        return Err("invalid root json".to_string());
+    };
+    let hooks_val = root_map
+        .entry("hooks".to_string())
+        .or_insert_with(|| JsonValue::Object(std::collections::BTreeMap::new()));
+    let JsonValue::Object(ref mut hooks_map) = hooks_val else {
+        return Err("hooks 字段必须为 JSON 对象".to_string());
+    };
+
+    for (ev_key, ev_flag, msg) in [
+        ("SessionStart", "session_start", "APH Vault session check"),
+        (
+            "UserPromptSubmit",
+            "user_prompt_submit",
+            "APH Vault prompt check",
+        ),
+        ("PreToolUse", "pre_tool_use", "APH Vault tool gate"),
+    ] {
+        let (posix_cmd, win_cmd) = format_hook_command(aph_bin, "codex", ev_flag);
+        let dedup = format!("check --agent codex --event {ev_flag}");
+        merge_hook_event(
+            hooks_map,
+            ev_key,
+            &dedup,
+            make_hook_group(None, posix_cmd, Some(win_cmd), msg),
+        );
+    }
+
+    fs::write(&target, format!("{}\n", root.to_pretty_json()))
+        .map_err(|e| format!("写入 {} 失败: {e}", target.display()))?;
+    Ok(target)
+}
+
+fn install_claude_hooks(home: &Path, aph_bin: &Path) -> Result<PathBuf, String> {
+    let claude_dir = home.join(".claude");
+    fs::create_dir_all(&claude_dir)
+        .map_err(|e| format!("创建 {} 失败: {e}", claude_dir.display()))?;
+    let target = claude_dir.join("settings.json");
+    let mut root = load_or_init_json_object(&target, "aph.bak")?;
+
+    let JsonValue::Object(ref mut root_map) = root else {
+        return Err("invalid root json".to_string());
+    };
+    let hooks_val = root_map
+        .entry("hooks".to_string())
+        .or_insert_with(|| JsonValue::Object(std::collections::BTreeMap::new()));
+    let JsonValue::Object(ref mut hooks_map) = hooks_val else {
+        return Err("hooks 字段必须为 JSON 对象".to_string());
+    };
+
+    let (pt_posix, pt_win) = format_hook_command(aph_bin, "claude-code", "pre_tool_use");
+    let pt_cmd = if cfg!(windows) { pt_win } else { pt_posix };
+    merge_hook_event(
+        hooks_map,
+        "PreToolUse",
+        "check --agent claude-code --event pre_tool_use",
+        make_hook_group(
+            Some("Bash|Read|Edit|Write|Grep|Glob|mcp__.*"),
+            pt_cmd,
+            None,
+            "APH Vault tool gate",
+        ),
+    );
+
+    let (up_posix, up_win) = format_hook_command(aph_bin, "claude-code", "user_prompt_submit");
+    let up_cmd = if cfg!(windows) { up_win } else { up_posix };
+    merge_hook_event(
+        hooks_map,
+        "UserPromptSubmit",
+        "check --agent claude-code --event user_prompt_submit",
+        make_hook_group(None, up_cmd, None, "APH Vault prompt check"),
+    );
+
+    fs::write(&target, format!("{}\n", root.to_pretty_json()))
+        .map_err(|e| format!("写入 {} 失败: {e}", target.display()))?;
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::resolve_project_root;
+    use super::{install_claude_hooks, install_codex_hooks, resolve_project_root};
+    use aph_core::{parse_json, JsonValue};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1077,6 +1305,68 @@ mod tests {
             installed_home.clone(),
         );
         assert_eq!(resolved_state, installed_home);
+
+        let _ = fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn install_codex_and_claude_hooks_merge_and_are_idempotent() {
+        let sandbox = make_temp_dir("hook_install");
+        let home = sandbox.join("home");
+        let bin = sandbox.join("aph.exe");
+        fs::create_dir_all(home.join(".codex")).unwrap();
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        fs::write(
+            home.join(".codex").join("hooks.json"),
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}"#,
+        )
+        .unwrap();
+        fs::write(
+            home.join(".claude").join("settings.json"),
+            r#"{"env":{"KEEP":"yes"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo claude-stop"}]}]}}"#,
+        )
+        .unwrap();
+
+        // Codex install twice -> idempotent, preserves existing Stop hook
+        let c1 = install_codex_hooks(&home, &bin).unwrap();
+        let _ = install_codex_hooks(&home, &bin).unwrap();
+        let c_json = parse_json(&fs::read_to_string(&c1).unwrap()).unwrap();
+        let c_hooks = c_json.get("hooks").unwrap();
+        assert_eq!(
+            match c_hooks.get("Stop") {
+                Some(JsonValue::Array(a)) => a.len(),
+                _ => 0,
+            },
+            1
+        );
+        for k in ["SessionStart", "UserPromptSubmit", "PreToolUse"] {
+            assert_eq!(
+                match c_hooks.get(k) {
+                    Some(JsonValue::Array(a)) => a.len(),
+                    _ => 0,
+                },
+                1,
+                "expected 1 entry for {k}"
+            );
+        }
+        assert!(c1.with_file_name("hooks.json.aph.bak").is_file());
+
+        // Claude install twice -> idempotent, preserves env and existing Stop hook
+        let s1 = install_claude_hooks(&home, &bin).unwrap();
+        let _ = install_claude_hooks(&home, &bin).unwrap();
+        let s_json = parse_json(&fs::read_to_string(&s1).unwrap()).unwrap();
+        assert_eq!(s_json.get("env").unwrap().get_str("KEEP"), Some("yes"));
+        let s_hooks = s_json.get("hooks").unwrap();
+        for k in ["Stop", "PreToolUse", "UserPromptSubmit"] {
+            assert_eq!(
+                match s_hooks.get(k) {
+                    Some(JsonValue::Array(a)) => a.len(),
+                    _ => 0,
+                },
+                1,
+                "expected 1 claude entry for {k}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&sandbox);
     }
