@@ -662,6 +662,16 @@ fn discover_files(sources: &[SourceDef], opts: &CommonOpts) -> (Vec<DiscoveredFi
     (out, any_partial)
 }
 
+/// Read-only list of discovered session/log files across all 79 built-in agents + custom sources.
+pub(crate) fn list_all_session_files(home: &Path) -> Vec<(String, PathBuf)> {
+    let opts = CommonOpts::new();
+    let Ok((_defaults, sources)) = assemble_sources(home, &opts) else {
+        return Vec::new();
+    };
+    let (files, _partial) = discover_files(&sources, &opts);
+    files.into_iter().map(|f| (f.agent, f.full_path)).collect()
+}
+
 pub(super) fn default_extensions() -> Vec<String> {
     DEFAULT_EXTS.iter().map(|s| s.to_string()).collect()
 }

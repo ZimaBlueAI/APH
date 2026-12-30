@@ -22,6 +22,7 @@ mod sandbox;
 mod session;
 mod session_maint;
 mod terminal;
+mod vault;
 mod watch;
 
 const MAX_STDIN_BYTES: usize = 2 * 1024 * 1024;
@@ -115,6 +116,17 @@ fn main() {
                 process::exit(2);
             }
         }
+        "vault" => {
+            if let Err(e) = vault::cmd_vault(
+                &args[2..],
+                &aph_state_dir(),
+                &default_audit_log_path(),
+                &home_dir(),
+            ) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
         "notify-octarus" => {
             if let Err(e) = octarus_bridge::cmd_notify_octarus(&args[2..]) {
                 eprintln!("{e}");
@@ -178,7 +190,30 @@ fn print_help() {
          \x20 aph sandbox plan|run|audit-setup|audit-check\n\
          \x20                                    最小权限沙箱隔离（.wsb / bwrap / Seatbelt）与内核只读审计\n\
          \x20 aph notify-octarus --url <URL> --rule <ID> [--severity p0|p1|p2] [--lease <ID>] [--dry-run]\n\
-         \x20                                    向本机 Octarus 回环桥推送脱敏 P0/P1 告警（HMAC-SHA256 环境变量鉴权）",
+         \x20                                    向本机 Octarus 回环桥推送脱敏 P0/P1 告警（HMAC-SHA256 环境变量鉴权）\n\n\
+         [7] 机密项目独立保险库 / Confidential Project Vault (v0.5)\n\
+         \x20 aph vault add <id> --path <dir> [--keyword <kw>...] [--allow-agent <agent>...] [--no-popup]\n\
+         \x20                                    登记机密项目白名单、关键词与零外传策略（仅存本机）\n\
+         \x20 aph vault list|status [--show-keywords]\n\
+         \x20                                    查看白名单、Git 锁状态及明文敏感文件体检\n\
+         \x20 aph vault lock-git <id_or_dir> [--apply] [--no-pre-commit]\n\
+         \x20                                    写入只读 pre-push/pre-commit 钩子、禁用 pushurl 与传输层硬锁\n\
+         \x20 aph vault init-rules <id_or_dir> [--target agents|claude|gemini|all] [--apply]\n\
+         \x20                                    生成 ≤55 行加密开发与零外传规则模板\n\
+         \x20 aph vault init-ignore <id_or_dir> [--apply] [--force]\n\
+         \x20                                    生成防自动索引忽略文件（未授权 Agent 写 *）\n\
+         \x20 aph vault audit-sessions [--include-allowed] [--limit 50]\n\
+         \x20                                    交叉扫描 79 款 Agent 历史会话中的机密项目残留\n\
+         \x20 aph vault sandbox <id_or_dir> [--online] [--allow-loopback-llm] [--write-wsb <file>]\n\
+         \x20                                    一键生成仅挂载机密目录的离线隔离沙箱方案\n\
+         \x20 aph vault grant <id> --action <git-push|upload|staging|agent:<name>> [--ttl 180]\n\
+         \x20 aph vault revoke <id>              签发/吊销限时单次人工放行租约（用后即毁）\n\
+         \x20 aph vault encrypt-guide <id_or_dir> [--os windows|macos|linux]\n\
+         \x20                                    查看静态加密与防落盘配置指南（含 swap/休眠/索引）\n\
+         \x20 aph vault seal <file> [--tool age|gpg] [--apply]\n\
+         \x20                                    调用系统 age / gpg AES-256 交互加密敏感文件\n\
+         \x20 aph vault watch [--interval 3] [--kill-unauthorized] [--no-popup] [--once]\n\
+         \x20                                    宿主机巡检未授权 Agent（Unix 含 CWD 检测）并弹窗/告警",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -540,6 +575,11 @@ fn cmd_status() {
     println!("  [P0] Hook Integrity   : modify_security_hooks={}", cfg.fs_modify_security_hooks.as_str());
     println!("  [P0] File Sentinel    : aph watch / aph run + TAMPER-002 silent-redaction guard");
     println!("  [P1] Host Defense     : launch / proc-guard / net-watch / client-audit / sandbox (v0.4)");
+    let vault_cfg = vault::load_vault_config(&aph_state_dir());
+    println!(
+        "  [P0] Project Vault    : {} configured project(s) (`aph vault list`)",
+        vault_cfg.projects.len()
+    );
     println!("  [P0] Audit Guard      : enabled={}, store_raw_commands={}, store_raw_payloads={} (entries={})", cfg.audit.enabled, cfg.audit.store_raw_commands, cfg.audit.store_raw_payloads, audit_count);
     println!("  [P1] Network Guard    : unknown={}, telemetry={}, upload={}", cfg.net_unknown_destination.as_str(), cfg.net_telemetry.as_str(), cfg.net_diagnostic_upload.as_str());
     println!("  [P1] Session Guard    : background_goal={}", cfg.background_goal_guard.as_str());
@@ -645,6 +685,15 @@ fn cmd_verify() {
             }
             Err(e) => {
                 eprintln!("  [FAIL] {rel}: {e}");
+                process::exit(1);
+            }
+        }
+    }
+    if let Some(res) = vault::verify_vault_config_integrity(&aph_state_dir()) {
+        match res {
+            Ok(msg) => println!("  [OK] {:<28} {msg}", "vault/confidential-projects.toml"),
+            Err(e) => {
+                eprintln!("  [FAIL] vault/confidential-projects.toml: {e}");
                 process::exit(1);
             }
         }
@@ -882,7 +931,14 @@ fn cmd_check(args: &[String]) {
             .unwrap_or(1)
     );
 
-    let decision = evaluate_event(&ev, &cfg, audit_id);
+    let vault_cfg = vault::load_vault_config(&aph_state_dir());
+    let (decision, vault_popup) = if let Some((v_dec, should_popup, _proj_id)) =
+        vault::evaluate_vault_rules_with_state(&ev, &vault_cfg, Some(&aph_state_dir()), &audit_id)
+    {
+        (v_dec, should_popup)
+    } else {
+        (evaluate_event(&ev, &cfg, audit_id), false)
+    };
     let trifecta_state_dir = audit_path
         .as_ref()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -895,6 +951,17 @@ fn cmd_check(args: &[String]) {
 
     let log_file = audit_path.unwrap_or_else(default_audit_log_path);
     let _ = write_audit_entry(&log_file, &ev, &decision, &cfg.audit);
+
+    if vault_popup
+        && ev.session_id != "test"
+        && ev.session_id != "self-test"
+        && !vault::popup_disabled()
+    {
+        watch::spawn_native_popup(
+            "APH Vault 机密项目拦截",
+            &format!("[{}] {}", decision.rule_id, decision.reason_zh),
+        );
+    }
 
     let out = match format_mode.as_str() {
         "standard" => decision.to_standard_json(),
@@ -940,7 +1007,9 @@ fn cmd_sanitize(args: &[String]) {
         return;
     }
     let (clean, changed) = compact_tool_output(&buf, max_lines, keep_head, keep_tail, focus_errors);
-    if changed {
+    let vault_cfg = vault::load_vault_config(&aph_state_dir());
+    let (clean, redacted_hits) = vault::redact_vault_output(&clean, &vault_cfg);
+    if changed || redacted_hits > 0 {
         println!("{{\"overwriteResult\":\"{}\"}}", json_escape(&clean));
     } else {
         println!("{{}}");

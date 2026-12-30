@@ -1829,6 +1829,40 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
 
     let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
 
+    // Vault launch gate: refuse unauthorized agent launched inside or targeting a confidential vault.
+    let launch_cwd = env::current_dir().unwrap_or_default();
+    if let Some((proj_id, reason_zh, should_popup)) =
+        crate::vault::check_launch_vault_access(&target_name, &launch_cwd, &extra_args, state_dir)
+    {
+        let ev = NormalizedEvent {
+            agent: AgentKind::parse(&target_name).unwrap_or(AgentKind::Generic),
+            event: HookEventKind::PreToolUse,
+            session_id: "vault-launch".to_string(),
+            tool: "launch".to_string(),
+            command: String::new(),
+            file_path: String::new(),
+            pattern: String::new(),
+            url: String::new(),
+            raw_input_summary: String::new(),
+            workspace: String::new(),
+            profile: "vault".to_string(),
+        };
+        let dec = PolicyDecision {
+            decision: DecisionKind::Deny,
+            rule_id: "VAULT-AGENT-001".to_string(),
+            category: "vault_access".to_string(),
+            hook_name: "vault-launch-gate".to_string(),
+            reason: format!("Unauthorized agent '{target_name}' launch blocked on vault '{proj_id}'"),
+            reason_zh: reason_zh.clone(),
+            audit_id: format!("vault-launch-{proj_id}"),
+        };
+        let _ = write_audit_entry(audit_log, &ev, &dec, &AuditConfig::default());
+        if should_popup && !no_popup && !crate::vault::popup_disabled() {
+            spawn_native_popup("APH Vault 启动拦截", &reason_zh);
+        }
+        return Err(format!("[VAULT-AGENT-001] {reason_zh}"));
+    }
+
     let exe_path = registry
         .get(&target_name)
         .cloned()

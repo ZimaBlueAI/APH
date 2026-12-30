@@ -30,6 +30,7 @@
 | 怕更新后偷偷塞入高熵原生扫描模块 | `aph client-audit --init-baseline` | 建立二进制与熵值基线，更新后再跑 `aph client-audit` |
 | 怕模型静默删掉科研数据或笔记 | `aph run --preset research --lock-ro ./notes -- claude` | OS 只读锁 + 影子库快照回滚 + 弹窗警告 |
 | 怕客户端只读偷看 `~/.ssh` / 机密目录 | `aph sandbox plan --workspace . --offline` | 生成 `.wsb` / `bwrap` / Seatbelt 隔离与只读审计脚本 |
+| 机密项目仅限指定 Agent、禁 Git 推送/外传 | `aph vault add <id> --path <dir> --allow-agent antigravity` | 白名单门禁、传输层 `lock-git`、防搬运/`init-ignore`/`audit-sessions`/`sandbox`/`grant`（v0.5） |
 | 会话日志膨胀且可能藏有密钥 | `aph session leaks --min-severity high` | 只读脱敏扫泄密；`aph session clean --mode slim` 预览瘦身 |
 
 ## 快速开始

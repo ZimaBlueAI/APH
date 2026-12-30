@@ -1007,6 +1007,12 @@ fn is_tampering(
         "block-system-settings.sh",
         "pre-tool-use.sh",
         "pre-tool-use.ps1",
+        "confidential-projects.toml",
+        ".aph-vault.toml",
+        "vault.salt",
+        "vault.fnv1a",
+        ".aph/grants",
+        ".aph\\grants",
     ];
     let touches_protected = protected_targets
         .iter()
@@ -1168,6 +1174,27 @@ fn detect_sensitive_read(
     combined_l: &str,
     cfg: &PolicyConfig,
 ) -> Option<(&'static str, &'static str, &'static str, &'static str, DecisionKind)> {
+    let vault_cfg_markers = [
+        "confidential-projects.toml",
+        ".aph-vault.toml",
+        "vault.salt",
+        "vault.fnv1a",
+        ".aph/grants",
+        ".aph\\grants",
+    ];
+    if vault_cfg_markers
+        .iter()
+        .any(|m| path_l.contains(m) || combined_l.contains(m))
+    {
+        return Some((
+            "VAULT-CFG-001",
+            "vault_integrity",
+            "Reading or exposing APH Vault configuration, salt, or grants is denied for all agents",
+            "策略禁止任何智能体读取或暴露 APH 机密项目库配置、密钥盐或授权租约",
+            DecisionKind::Deny,
+        ));
+    }
+
     let ssh_markers = [".ssh/", ".ssh\\", "id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys"];
     if ssh_markers.iter().any(|m| path_l.contains(m) || combined_l.contains(m)) {
         return Some((
@@ -1772,6 +1799,56 @@ fn is_sensitive_mcp(tool_l: &str, combined_l: &str) -> bool {
 mod tests {
     use super::*;
     use aph_core::{AgentKind, HookEventKind};
+
+    #[test]
+    fn blocks_reading_and_writing_vault_config_and_grants() {
+        let cfg = PolicyConfig::default();
+        let make = |tool: &str, cmd: &str, path: &str| NormalizedEvent {
+            agent: AgentKind::Antigravity,
+            event: HookEventKind::PreToolUse,
+            session_id: "test".to_string(),
+            tool: tool.to_string(),
+            command: cmd.to_string(),
+            file_path: path.to_string(),
+            pattern: String::new(),
+            url: String::new(),
+            raw_input_summary: format!("{cmd} {path}"),
+            workspace: "/proj".to_string(),
+            profile: "research".to_string(),
+        };
+
+        for target in [
+            "/home/u/.aph/confidential-projects.toml",
+            "/proj/.aph-vault.toml",
+            "/home/u/.aph/vault.salt",
+            "/home/u/.aph/vault.fnv1a",
+            "/home/u/.aph/grants/example.tsv",
+        ] {
+            let rd = evaluate_event(&make("read_file", "", target), &cfg, "vc1".into());
+            assert_eq!(rd.decision, DecisionKind::Deny);
+            assert_eq!(rd.rule_id, "VAULT-CFG-001", "read failed for {target}");
+
+            let wr = evaluate_event(&make("write_file", "", target), &cfg, "vc2".into());
+            assert_eq!(wr.decision, DecisionKind::Deny);
+            assert_eq!(wr.rule_id, "TAMPER-001", "write failed for {target}");
+        }
+
+        let cat_ev = evaluate_event(
+            &make("shell", "cat ~/.aph/confidential-projects.toml", ""),
+            &cfg,
+            "vc3".into(),
+        );
+        assert_eq!(cat_ev.decision, DecisionKind::Deny);
+        assert_eq!(cat_ev.rule_id, "VAULT-CFG-001");
+
+        let rm_ev = evaluate_event(
+            &make("shell", "rm ~/.aph/vault.salt", ""),
+            &cfg,
+            "vc4".into(),
+        );
+        assert_eq!(rm_ev.decision, DecisionKind::Deny);
+        assert_eq!(rm_ev.rule_id, "TAMPER-001");
+    }
 
     fn ev(agent: AgentKind, tool: &str, command: &str, file_path: &str) -> NormalizedEvent {
         NormalizedEvent {

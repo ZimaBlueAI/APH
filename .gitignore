@@ -45,6 +45,8 @@ credentials*.json
 audit.jsonl
 *.log
 state.toml
+confidential-projects.toml
+.aph-vault.toml
 
 # Local agent workspaces & session histories
 .claude/

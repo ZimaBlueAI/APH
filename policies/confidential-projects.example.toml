@@ -1,0 +1,30 @@
+# APH Confidential Project Vault — Example Configuration
+# Copy to ~/.aph/confidential-projects.toml (gitignored) and replace placeholders.
+# NEVER commit real confidential project names, paths, or keywords to a public repo.
+#
+# Usage:
+#   aph vault add my_lab --path /path/to/project --keyword "secret-codename" --allow-agent antigravity
+#   aph vault list
+#   aph vault lock-git my_lab --apply
+#   aph vault init-rules my_lab --target all --apply
+#   aph vault encrypt-guide my_lab
+#   aph vault watch
+
+[project.example_confidential_lab]
+enabled = true
+# Comma-separated or bracketed list of protected absolute directory paths
+paths = ["/path/to/example-confidential-lab"]
+# Case-insensitive keywords/codenames (length >= 4 recommended) that trigger vault gating
+# even when referenced outside the directory path (e.g., in notes, commands, or prompts).
+keywords = ["example-secret-project", "confidential-codename-alpha"]
+# Only these canonical agent names may access this project.
+# Common names: antigravity, codex, claude-code, deepseek-harness, cursor, trae, qoder, opencode, codewhale
+allow_agents = ["antigravity"]
+# Deny git push / bundle / format-patch / send-email / gh pr|gist|release / remote add even for allowed agents
+block_git_remote = true
+# Deny curl/wget/scp/rsync/rclone/s3/lark-cli/python upload & outbound MCP send/upload tools even for allowed agents
+block_all_upload = true
+# Flag plaintext sensitive files (.fastq, .vcf, .bam, .pem, .key, .env, .p12) in status audit
+require_encrypted_rest = true
+# Trigger native OS warning popup on policy violation (disable with APH_NO_POPUP=1 in CI/headless)
+popup_on_violation = true

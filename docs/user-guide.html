@@ -356,6 +356,41 @@ aph sandbox audit-check --live</pre></div>
 
       <div class="callout warn"><strong>诚实边界说明：</strong>APH 只做合法透明的本机防御——<strong>不修改/不注入</strong>第三方客户端二进制，<strong>不伪造</strong>设备/TPM/地理指纹，<strong>不做 HTTPS/TLS 解密（MITM）</strong>，所以无法看到主 API 加密包里是否夹带了指纹字段；若要彻底不让客户端碰到 <code>~/.ssh</code> 或机密目录，唯一可靠办法是把它关进 <code>aph sandbox</code> 提供的操作系统隔离里运行。</div>
     </section>
+
+    <section id="vault">
+      <h2>10. 机密项目独立保险库（<code>aph vault</code> · v0.5）</h2>
+      <p>针对极高敏感度项目，<code>aph vault</code> 提供独立于公开仓库的本机配置（默认保存在 <code>~/.aph/confidential-projects.toml</code>，可通过 <code>APH_VAULT_CONFIG</code> 指定），实现三道本地锁：</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 1) 登记机密项目（仅允许指定 Agent，禁止任何 Git 推送与网络外传）
+aph vault add example_lab --path /path/to/project --keyword "codename-alpha" --allow-agent antigravity
+
+# 2) 查看白名单、Git 锁状态与明文敏感文件体检（默认隐藏关键词）
+aph vault status
+
+# 3) 物理锁定 Git（pre-push + pre-commit 敏感文件拦截 + 传输层硬锁 core.sshCommand/http.proxy/pushurl）
+aph vault lock-git example_lab --apply
+
+# 4) 生成 ≤55 行加密开发与零外传规则 + 防自动索引忽略文件（未授权 Agent 写 *）
+aph vault init-rules example_lab --target all --apply
+aph vault init-ignore example_lab --apply
+
+# 5) 交叉审计 79 款 Agent 历史会话残留（不回显命中正文或关键词）
+aph vault audit-sessions
+
+# 6) 一键生成仅挂载机密目录的离线隔离沙箱（可加 --allow-loopback-llm 或 --write-wsb）
+aph vault sandbox example_lab
+
+# 7) 限时单次人工放行租约（用后即毁，过期失效，绝不接受 Agent 自签口令）
+aph vault grant example_lab --action upload --ttl 180
+aph vault revoke example_lab
+
+# 8) 查看操作系统级静态加密与防落盘指南（含分页文件/休眠/swap/索引），或调用 age/gpg 加密单文件
+aph vault encrypt-guide example_lab
+aph vault seal ./dataset.tar --tool age --apply
+
+# 9) 宿主机实时巡检未授权 Agent（Unix 含 CWD 检测；可加 --kill-unauthorized）
+aph vault watch --interval 3</pre></div>
+      <div class="callout warn"><strong>诚实云端边界：</strong><code>aph vault</code> 能在本地拦截未授权 Agent（<code>VAULT-AGENT-001</code>，含 <code>aph launch</code> 启动拦截与 <code>..</code>/符号链接解析）、禁止 Git 导出/推送（<code>VAULT-GIT-001</code> + 传输层硬锁）、拦截网络上传与外发 MCP（<code>VAULT-UPLOAD-001</code>）、拦截目录外打包/剪贴板/隐蔽外传（<code>VAULT-STAGING-001</code>）、拦截符号链接逃逸（<code>VAULT-SYMLINK-001</code>）、全 Agent 禁读禁写 Vault 配置/盐值/租约（<code>VAULT-CFG-001</code> / <code>VAULT-TAMPER-001</code>），并对工具输出自动脱敏。但<strong>本地 Hook 无法阻止“已放行”的云端 Agent 将其读取到的上下文发送至对应模型 API 服务端</strong>；若要求绝对不出本地，必须改用离线/本地推理模型与 <code>aph vault sandbox</code> 操作系统隔离。</div>
+    </section>
   </main>
 </div>
 </body>
