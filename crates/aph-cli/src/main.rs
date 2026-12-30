@@ -17,6 +17,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 mod advisor;
 mod gate;
 mod host_guard;
+mod octarus_bridge;
 mod sandbox;
 mod session;
 mod session_maint;
@@ -114,6 +115,12 @@ fn main() {
                 process::exit(2);
             }
         }
+        "notify-octarus" => {
+            if let Err(e) = octarus_bridge::cmd_notify_octarus(&args[2..]) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
         "docs" => cmd_docs(&args[2..]),
         "help" | "--help" | "-h" => print_help(),
         other => {
@@ -169,7 +176,9 @@ fn print_help() {
          \x20 aph client-audit [--init-baseline] [--path DIR...]\n\
          \x20                                    审计客户端二进制与高熵原生模块（防静默塞入扫描模块）\n\
          \x20 aph sandbox plan|run|audit-setup|audit-check\n\
-         \x20                                    最小权限沙箱隔离（.wsb / bwrap / Seatbelt）与内核只读审计",
+         \x20                                    最小权限沙箱隔离（.wsb / bwrap / Seatbelt）与内核只读审计\n\
+         \x20 aph notify-octarus --url <URL> --rule <ID> [--severity p0|p1|p2] [--lease <ID>] [--dry-run]\n\
+         \x20                                    向本机 Octarus 回环桥推送脱敏 P0/P1 告警（HMAC-SHA256 环境变量鉴权）",
         env!("CARGO_PKG_VERSION")
     );
 }

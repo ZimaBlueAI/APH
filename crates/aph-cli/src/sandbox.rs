@@ -2,6 +2,7 @@
 //! Pure Safe Rust (`#![forbid(unsafe_code)]`), zero external crates.
 
 use crate::host_guard::match_tracked_agent;
+use crate::octarus_bridge::{emit_if_configured, parse_pid_str, OctarusConfig, RedactedSensorEvent};
 use crate::terminal::TermUi;
 use crate::watch::spawn_native_popup;
 use aph_audit::write_audit_entry;
@@ -466,6 +467,8 @@ fn cmd_audit_check(args: &[String], audit_log: &Path) -> Result<(), String> {
     let mut agent_filter = "all".to_string();
     let mut popup = false;
     let mut as_json = false;
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -494,9 +497,19 @@ fn cmd_audit_check(args: &[String], audit_log: &Path) -> Result<(), String> {
                 as_json = true;
                 i += 1;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
+
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
 
     if protect.is_empty() {
         protect = DEFAULT_PROTECT_MARKERS.iter().map(|s| s.to_string()).collect();
@@ -535,6 +548,22 @@ fn cmd_audit_check(args: &[String], audit_log: &Path) -> Result<(), String> {
     } else {
         parse_linux_auditd_log(&raw, &protect, &agent_filter)
     };
+
+    for e in &events {
+        // Strictly redacted: NEVER transmit e.object_path or e.process_name.
+        let ev = RedactedSensorEvent::new(
+            &e.agent,
+            "host_guard",
+            "sandbox",
+            "deny",
+            "READ-SNOOP-001",
+            "credentials",
+            "p0",
+            octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+            parse_pid_str(&e.pid),
+        );
+        emit_if_configured(octarus.as_ref(), &ev);
+    }
 
     if as_json {
         let items: Vec<String> = events

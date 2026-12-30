@@ -3,6 +3,7 @@
 //! Pure Safe Rust (`#![forbid(unsafe_code)]`), zero external crates.
 //! Strictly owner-authorized, transparent defense: NO client patching, NO fingerprint spoofing.
 
+use crate::octarus_bridge::{emit_if_configured, OctarusConfig, RedactedSensorEvent};
 use crate::terminal::{format_duration, Progress, TermUi, SPINNER_FRAMES};
 use crate::watch::{fnv1a_64, spawn_native_popup};
 use aph_audit::write_audit_entry;
@@ -511,6 +512,8 @@ pub fn cmd_proc_guard(args: &[String], _state_dir: &Path, audit_log: &Path) -> R
     let mut no_popup = false;
     let mut no_color = false;
     let mut as_json = false;
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -551,10 +554,19 @@ pub fn cmd_proc_guard(args: &[String], _state_dir: &Path, audit_log: &Path) -> R
                 as_json = true;
                 i += 1;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
 
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
     let ui = TermUi::detect(no_color);
     let mut seen_since: BTreeMap<u32, u64> = BTreeMap::new();
     let mut alerted: BTreeSet<(String, u32)> = BTreeSet::new();
@@ -581,6 +593,21 @@ pub fn cmd_proc_guard(args: &[String], _state_dir: &Path, audit_log: &Path) -> R
             .count();
 
         if !watch {
+            for f in &findings {
+                let sev = if f.rule_id == "HOST-PROBE-001" { "p0" } else { "p1" };
+                let ev = RedactedSensorEvent::new(
+                    &f.agent,
+                    "host_guard",
+                    "proc-guard",
+                    "deny",
+                    f.rule_id,
+                    "host_proc",
+                    sev,
+                    octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+                    Some(f.pid),
+                );
+                emit_if_configured(octarus.as_ref(), &ev);
+            }
             if as_json {
                 let items: Vec<String> = findings
                     .iter()
@@ -657,6 +684,19 @@ pub fn cmd_proc_guard(args: &[String], _state_dir: &Path, audit_log: &Path) -> R
                     f.detail
                 );
                 write_host_audit(audit_log, f.rule_id, "host_proc", "proc-guard", &f.detail);
+                let sev = if f.rule_id == "HOST-PROBE-001" { "p0" } else { "p1" };
+                let ev = RedactedSensorEvent::new(
+                    &f.agent,
+                    "host_guard",
+                    "proc-guard",
+                    "deny",
+                    f.rule_id,
+                    "host_proc",
+                    sev,
+                    octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+                    Some(f.pid),
+                );
+                emit_if_configured(octarus.as_ref(), &ev);
                 if !no_popup {
                     spawn_native_popup(
                         &format!("APH 宿主进程警报 · {}", f.rule_id),
@@ -958,6 +998,8 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
     let mut no_popup = false;
     let mut no_color = false;
     let mut as_json = false;
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -994,6 +1036,14 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
                 as_json = true;
                 i += 1;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
@@ -1003,6 +1053,7 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
         return Ok(());
     }
 
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
     let ui = TermUi::detect(no_color);
     let mut alerted: BTreeSet<(u32, String, u16)> = BTreeSet::new();
     let start = Instant::now();
@@ -1014,6 +1065,22 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
         let mut flagged = 0usize;
 
         if !watch {
+            for c in &conns {
+                if classify_endpoint(&c.remote_ip, c.host_hint.as_deref()) == EndpointClass::Telemetry {
+                    let ev = RedactedSensorEvent::new(
+                        &c.agent,
+                        "host_guard",
+                        "net-watch",
+                        "deny",
+                        "NET-TELEMETRY-001",
+                        "network",
+                        "p1",
+                        octarus.as_ref().and_then(|cfg| cfg.lease_id.as_deref()),
+                        Some(c.pid),
+                    );
+                    emit_if_configured(octarus.as_ref(), &ev);
+                }
+            }
             if as_json {
                 let items: Vec<String> = conns
                     .iter()
@@ -1091,6 +1158,18 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
                         c.remote_port
                     );
                     write_host_audit(audit_log, rule_id, "network", "net-watch", &format!("outbound {cls:?}"));
+                    let ev = RedactedSensorEvent::new(
+                        &c.agent,
+                        "host_guard",
+                        "net-watch",
+                        "deny",
+                        rule_id,
+                        "network",
+                        "p1",
+                        octarus.as_ref().and_then(|cfg| cfg.lease_id.as_deref()),
+                        Some(c.pid),
+                    );
+                    emit_if_configured(octarus.as_ref(), &ev);
                     if !no_popup {
                         spawn_native_popup(
                             &format!("APH 网络外连警报 · {rule_id}"),
@@ -1371,6 +1450,8 @@ pub fn cmd_client_audit(args: &[String], state_dir: &Path, audit_log: &Path) -> 
     let mut popup = false;
     let mut no_color = false;
     let mut as_json = false;
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -1399,10 +1480,19 @@ pub fn cmd_client_audit(args: &[String], state_dir: &Path, audit_log: &Path) -> 
                 as_json = true;
                 i += 1;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
 
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
     if paths.is_empty() {
         paths = default_client_dirs();
     }
@@ -1439,6 +1529,22 @@ pub fn cmd_client_audit(args: &[String], state_dir: &Path, audit_log: &Path) -> 
         None
     };
     let findings = diff_client_records(&current, base_opt.as_ref());
+
+    for f in &findings {
+        let sev = if f.severity == "HIGH" { "p0" } else { "p1" };
+        let ev = RedactedSensorEvent::new(
+            "client-audit",
+            "host_guard",
+            "client-audit",
+            "deny",
+            f.rule_id,
+            "client_audit",
+            sev,
+            octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+            None,
+        );
+        emit_if_configured(octarus.as_ref(), &ev);
+    }
 
     if as_json {
         let items: Vec<String> = findings
@@ -1678,6 +1784,8 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
     let mut no_popup = false;
     let mut no_color = false;
     let mut dry_run = false;
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
     let mut extra_args: Vec<String> = Vec::new();
 
     let mut i = 1;
@@ -1703,6 +1811,14 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
                 dry_run = true;
                 i += 1;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             "--" => {
                 extra_args.extend_from_slice(&args[i + 1..]);
                 break;
@@ -1710,6 +1826,8 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
+
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
 
     let exe_path = registry
         .get(&target_name)
@@ -1775,6 +1893,7 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
     let bg_pre = pre_pids.clone();
     let bg_agent = target_name.clone();
     let bg_audit = audit_log.to_path_buf();
+    let bg_octarus = octarus.clone();
 
     let supervisor = thread::spawn(move || {
         let mut seen_probes = BTreeSet::new();
@@ -1795,6 +1914,18 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
                 if f.rule_id == "HOST-PROBE-001" && !bg_pre.contains(&f.pid) && seen_probes.insert(f.pid) {
                     bg_probe.fetch_add(1, Ordering::Relaxed);
                     write_host_audit(&bg_audit, f.rule_id, "host_proc", "aph-launch", &f.detail);
+                    let ev = RedactedSensorEvent::new(
+                        &bg_agent,
+                        "host_guard",
+                        "aph-launch",
+                        "deny",
+                        f.rule_id,
+                        "host_proc",
+                        "p0",
+                        bg_octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+                        Some(f.pid),
+                    );
+                    emit_if_configured(bg_octarus.as_ref(), &ev);
                     if !no_popup {
                         spawn_native_popup(
                             "APH 代管警报 · 越权探测子进程",
@@ -1811,6 +1942,18 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
                     {
                         bg_net.fetch_add(1, Ordering::Relaxed);
                         write_host_audit(&bg_audit, "NET-TELEMETRY-001", "network", "aph-launch", "telemetry endpoint");
+                        let ev = RedactedSensorEvent::new(
+                            &bg_agent,
+                            "host_guard",
+                            "aph-launch",
+                            "deny",
+                            "NET-TELEMETRY-001",
+                            "network",
+                            "p1",
+                            bg_octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
+                            Some(c.pid),
+                        );
+                        emit_if_configured(bg_octarus.as_ref(), &ev);
                         if !no_popup {
                             spawn_native_popup(
                                 "APH 代管警报 · 遥测外连",

@@ -2,6 +2,7 @@
 //! Inspired by ZimaBlueAI/DoH (`job_monitor`, `disk_monitor`, `node_monitor`).
 //! Pure Safe Rust (`#![forbid(unsafe_code)]`), zero external crates.
 
+use crate::octarus_bridge::{emit_if_configured, OctarusConfig, RedactedSensorEvent};
 use aph_audit::write_audit_entry;
 use aph_core::{json_escape, AgentKind, DecisionKind, HookEventKind, NormalizedEvent, PolicyDecision};
 use aph_policy::AuditConfig;
@@ -143,6 +144,7 @@ pub struct WatchConfig {
     pub color_enabled: bool,
     pub alert_cooldown_secs: u64,
     pub webhook_url: Option<String>,
+    pub octarus: Option<OctarusConfig>,
     pub state_dir: PathBuf,
     pub audit_log: PathBuf,
 }
@@ -1133,6 +1135,22 @@ fn emit_alert(
             spawn_opt_in_webhook(url, v);
         }
     }
+
+    // Strictly redacted: NEVER transmit file paths, deltas, or contents.
+    if let Some(ref octarus) = cfg.octarus {
+        let ev = RedactedSensorEvent::new(
+            "aph-watch",
+            "file_sentinel",
+            "file_sentinel",
+            "deny",
+            v.rule_id,
+            "file_sentinel",
+            "p0",
+            octarus.lease_id.as_deref(),
+            None,
+        );
+        emit_if_configured(Some(octarus), &ev);
+    }
 }
 
 /// Injection-free cross-platform native popup: title/body passed ONLY via environment variables.
@@ -1409,6 +1427,8 @@ pub fn cmd_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<
     let mut no_color = false;
     let mut alert_cooldown_secs = DEFAULT_COOLDOWN_SECS;
     let mut webhook_url = env::var("APH_WEBHOOK_URL").ok().filter(|s| !s.trim().is_empty());
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
     let mut target_pid: Option<u32> = None;
     let mut once = false;
     let mut unlock_all = false;
@@ -1478,6 +1498,14 @@ pub fn cmd_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<
                 webhook_url = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--notify-octarus" if i + 1 < args.len() => {
+                notify_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < args.len() => {
+                octarus_lease = Some(args[i + 1].clone());
+                i += 2;
+            }
             "--pid" if i + 1 < args.len() => {
                 target_pid = Some(args[i + 1].parse().map_err(|_| "无效 --pid".to_string())?);
                 i += 2;
@@ -1512,6 +1540,7 @@ pub fn cmd_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<
         guard_paths.push(PathBuf::from("."));
     }
 
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
     let ui = TermUi::detect(no_color);
     let session_id = make_session_id("watch");
     let cfg = WatchConfig {
@@ -1529,6 +1558,7 @@ pub fn cmd_watch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<
         color_enabled: ui.color,
         alert_cooldown_secs,
         webhook_url,
+        octarus,
         state_dir: state_dir.to_path_buf(),
         audit_log: audit_log.to_path_buf(),
     };
@@ -1634,6 +1664,8 @@ pub fn cmd_run(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<i3
     let mut no_color = false;
     let mut alert_cooldown_secs = DEFAULT_COOLDOWN_SECS;
     let mut webhook_url = env::var("APH_WEBHOOK_URL").ok().filter(|s| !s.trim().is_empty());
+    let mut notify_url: Option<String> = None;
+    let mut octarus_lease: Option<String> = None;
     let mut use_research_preset = false;
 
     let mut i = 0;
@@ -1703,6 +1735,14 @@ pub fn cmd_run(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<i3
                 webhook_url = Some(opt_args[i + 1].clone());
                 i += 2;
             }
+            "--notify-octarus" if i + 1 < opt_args.len() => {
+                notify_url = Some(opt_args[i + 1].clone());
+                i += 2;
+            }
+            "--octarus-lease" if i + 1 < opt_args.len() => {
+                octarus_lease = Some(opt_args[i + 1].clone());
+                i += 2;
+            }
             other => return Err(format!("未知参数 / Unknown argument: {other}")),
         }
     }
@@ -1717,6 +1757,7 @@ pub fn cmd_run(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<i3
         guard_paths.push(PathBuf::from("."));
     }
 
+    let octarus = OctarusConfig::from_cli_and_env(notify_url.as_deref(), octarus_lease.as_deref())?;
     let ui = TermUi::detect(no_color);
     let session_id = make_session_id("run");
     let cfg = WatchConfig {
@@ -1734,6 +1775,7 @@ pub fn cmd_run(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<i3
         color_enabled: ui.color,
         alert_cooldown_secs,
         webhook_url,
+        octarus,
         state_dir: state_dir.to_path_buf(),
         audit_log: audit_log.to_path_buf(),
     };
@@ -1855,6 +1897,7 @@ mod tests {
             color_enabled: false,
             alert_cooldown_secs: 0,
             webhook_url: None,
+            octarus: None,
             state_dir: sb.join("state"),
             audit_log: sb.join("state").join("audit.jsonl"),
         }

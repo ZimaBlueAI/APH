@@ -149,7 +149,10 @@ aph client-audit --init-baseline                   # 建立客户端二进制/�
 aph sandbox plan --workspace . --offline           # 生成 .wsb / bwrap / Seatbelt 隔离配置
 aph sandbox audit-setup --protect ~/.ssh           # 生成内核只读访问审计命令（Event 4663 / auditd / fs_usage）
 aph sandbox audit-check --live                     # 检查 AI 客户端只读越权访问受保护文件记录 (READ-SNOOP-001)
+aph notify-octarus --url http://127.0.0.1:8080 --rule READ-SNOOP-001 --severity p0 --dry-run
 ```
+
+可选联动：为 `watch` / `run` / `proc-guard` / `net-watch` / `client-audit` / `launch` / `sandbox audit-check` 传入 `--notify-octarus http://127.0.0.1:<port>`（及可选 `--octarus-lease <ID>`），并通过环境变量 `OCTARUS_APH_BRIDGE_HMAC_SECRET`（≥32 字节）或 `OCTARUS_OPERATOR_ADMIN_TOKEN` 提供鉴权，即可在零第三方依赖下向本机 Octarus 回环桥推送脱敏 P0/P1 告警（不传输原始命令、文件路径、内容或密钥）。
 
 诚实边界：`aph net-watch` 仅观察 IP/端口与本机 DNS 缓存，无法透视 HTTPS/TLS 加密包内字段；抓「只读偷看」需要启用系统级审计（`audit-setup`）并由管理员授权；彻底阻止读取敏感目录应使用 `aph sandbox` 提供的操作系统隔离。
 
