@@ -42,6 +42,8 @@
       <li><a href="#ch7">7. 规则瘦身与供应链扫描</a></li>
       <li><a href="#ch8">8. 审计、排障与中美法协议</a></li>
       <li><a href="#ch9">9. 宿主机反监控与代管启动</a></li>
+      <li><a href="#vault">10. 机密项目独立保险库</a></li>
+      <li><a href="#privacy-shield">11. IP 与地理位置屏蔽（L1–L4）</a></li>
     </ul>
   </aside>
 
@@ -62,6 +64,7 @@
           <tr><td>怕客户端更新时偷偷塞进加密扫描模块</td><td><code>aph client-audit --init-baseline</code></td><td>先留指纹与香农熵基线；下次更新后再跑 <code>aph client-audit</code> 一眼看出新增或改动模块。</td></tr>
           <tr><td>怕模型把科研数据/笔记静默删掉或掏空</td><td><code>aph run --preset research --lock-ro ./notes -- claude</code></td><td>加 OS 只读锁 + 影子库快照；少 1 条序列立刻弹窗警告并自动回滚（见<a href="#ch3">第 3 章</a>）。</td></tr>
           <tr><td>怕客户端「只读偷看」<code>~/.ssh</code> 或机密目录</td><td><code>aph sandbox plan --workspace . --offline</code></td><td>生成最小权限隔离配置（<code>.wsb</code> / <code>bwrap</code> / Seatbelt）和系统只读审计命令。</td></tr>
+          <tr><td>怕 Agent/IDE 探测本地 IP 与地理位置</td><td><code>aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080</code></td><td>L1–L4 纵深屏蔽：禁 WebRTC/DNS/时区泄露 + 回环白名单代理 + 定位与防火墙 Kill-Switch（见<a href="#privacy-shield">第 11 章</a>）。</td></tr>
           <tr><td>会话日志膨胀到几十 GB，怕里头藏着密钥</td><td><code>aph session leaks --min-severity high</code></td><td>只读扫泄密并脱敏提示；再跑 <code>aph session clean --mode slim</code> 预览瘦身计划（见<a href="#ch6">第 6 章</a>）。</td></tr>
         </tbody>
       </table>
@@ -347,6 +350,7 @@ aph sandbox audit-check --live</pre></div>
           <tr><td><code>HOST-GHOST-001</code></td><td>父进程已经退出，这个后台 AI 进程还孤零零留在内存里。</td><td>先确认没有要跑的后台任务，再用 <code>aph proc-guard --reap</code> 预览并清理。</td></tr>
           <tr><td><code>HOST-PROBE-001</code></td><td>AI 进程树拉起了 <code>wmic</code>、<code>reg</code>、<code>tpmtool</code>、<code>ioreg</code> 等探测命令。</td><td>核对是不是你自己让它查的；不是的话立刻排查或改用隔离环境运行。</td></tr>
           <tr><td><code>NET-TELEMETRY-001</code></td><td>命中了本机 DNS 缓存中的常见遥测/分析/崩溃上报域名。</td><td>按需用 <code>aph net-watch --firewall-draft</code> 参考规则在防火墙屏蔽。</td></tr>
+          <tr><td><code>NET-GEOIP-001</code></td><td>命中了公网 IP 查询或 GeoIP 定位域名（如 <code>ipinfo.io</code>、<code>api.ipify.org</code>）。</td><td>改用 <code>aph launch --privacy-shield --with-net-proxy</code> 或用 <code>aph privacy harden</code> 阻断直连。</td></tr>
           <tr><td><code>NET-UNKNOWN-001</code></td><td>连向了公开 IP，但不在内置推理 API 白名单（或本地缓存里没域名）。</td><td>正常现象多为代理节点或 CDN；如出现在空闲期，重点核查对应 PID。</td></tr>
           <tr><td><code>CLIENT-NEW-001</code> / <code>CLIENT-MOD-001</code></td><td>客户端目录比你留的基线多出或改动了可执行文件/原生模块。</td><td>核对是否对应一次官方更新；不明新增建议先停用并查验来源。</td></tr>
           <tr><td><code>AUDIT-ENTROPY</code></td><td>原生模块（<code>.node/.dll/.dylib/.so/.wasm</code>）字节熵值较高（≥ 7.2）。</td><td>可能是正常的压缩/打包，也可能是加密模块；结合更新记录复核。</td></tr>
@@ -423,6 +427,83 @@ aph vault watch</pre></div>
       </table>
 
       <div class="callout warn"><strong>诚实云端边界：</strong><code>aph vault</code> 能在本地拦截未授权 Agent（<code>VAULT-AGENT-001</code>，含 <code>aph launch</code> 启动拦截与 <code>..</code>/符号链接解析）、禁止 Git 导出/推送（<code>VAULT-GIT-001</code> + 传输层硬锁）、拦截网络上传与外发 MCP（<code>VAULT-UPLOAD-001</code>）、拦截目录外打包/剪贴板/隐蔽外传（<code>VAULT-STAGING-001</code>）、拦截符号链接逃逸（<code>VAULT-SYMLINK-001</code>）、全 Agent 禁读禁写 Vault 配置/盐值/租约（<code>VAULT-CFG-001</code> / <code>VAULT-TAMPER-001</code>），并对工具输出自动脱敏。但<strong>本地 Hook 无法阻止“已放行”的云端 Agent 将其读取到的上下文发送至对应模型 API 服务端</strong>；若要求绝对不出本地，必须改用离线/本地推理模型与 <code>aph vault sandbox</code> 操作系统隔离。</div>
+    </section>
+
+    <section class="chapter" id="privacy-shield">
+      <h2>11. IP 与地理位置屏蔽（Privacy Shield · L1–L4）</h2>
+      <p>针对 Agent 与 Electron/Code IDE 读取本机网卡 IP、局域网拓扑、系统定位服务、WebRTC/DNS 泄露与 GeoIP/遥测探测，APH 提供四层纵深防护（纯安全 Rust、零第三方依赖、不修改客户端二进制、不解密 TLS）：</p>
+      <table>
+        <thead><tr><th>层级</th><th>能力</th><th>核心命令</th></tr></thead>
+        <tbody>
+          <tr><td><strong>L1</strong></td><td>Hook 拦截补盲与输出脱敏（内网/公网 IPv4、MAC/BSSID、高精度 GPS；保留 <code>127.x.x.x</code> 与版本号）</td><td><code>aph check</code> / <code>aph sanitize --redact-net-geo</code></td></tr>
+          <tr><td><strong>L2</strong></td><td>代管启动环境净化（剥离 SSH/会话变量、统一 <code>TZ=UTC</code> 与 <code>LANG=C.UTF-8</code>、禁 Electron WebRTC 非代理 UDP）</td><td><code>aph launch &lt;ide&gt; --privacy-shield</code></td></tr>
+          <tr><td><strong>L3</strong></td><td>OS 定位服务与按进程防直连 Kill-Switch 体检及可逆加固脚本生成（支持 Windows / macOS / Linux）</td><td><code>aph privacy audit</code> / <code>aph privacy harden</code></td></tr>
+          <tr><td><strong>L4</strong></td><td>零依赖回环域名白名单代理（支持 SOCKS5h 远程 DNS 解析）与防定位/防设备泄露沙箱</td><td><code>aph net-proxy</code> / <code>aph sandbox plan --privacy-shield</code></td></tr>
+        </tbody>
+      </table>
+
+      <h3>11.1 一键体检、可逆加固与沙箱隔离</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># L3：只读体检（策略 / 系统定位服务 / 防直连防火墙 / 环境变量，支持 --json）
+aph privacy audit
+
+# L3：生成可审阅、可回滚的定位关闭与按进程防直连 Kill-Switch 脚本（不自动执行）
+aph privacy harden --agent cursor --proxy-port 18080 --out aph-harden.ps1
+aph privacy harden --revert --out aph-revert.ps1
+
+# L4：独立启动回环白名单代理（强制经自有上游 SOCKS5h 出口远程解析 DNS）
+aph net-proxy --bind 127.0.0.1:18080 --upstream socks5h://127.0.0.1:1080 --require-upstream
+
+# L2 + L4：带隐私护盾 + 内嵌临时回环代理启动 Electron IDE（退出自动关闭代理并收割残留进程）
+aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+
+# 纯本地模型离线模式（拦截一切非回环出站，包括 ChatGPT/OpenAI 云端）
+aph launch codex --privacy-shield --with-net-proxy --offline-local-only
+
+# L4：生成屏蔽定位/设备并仅放行回环代理端口的 OS 沙箱配置
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080 --os windows
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080 --os linux
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080 --os macos
+
+# L1：在 PostToolUse 中脱敏 IP/MAC/GPS（APH_PRIVACY_SHIELD=1 时自动开启）
+echo 'ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff gps=39.90421, 116.40739' | aph sanitize --redact-net-geo</pre></div>
+      <div class="callout ok"><strong>云端模式 vs 纯离线模式：</strong>要正常使用 ChatGPT/Codex/Claude 等云端模型，请<strong>不要</strong>加 <code>--offline-local-only</code>——默认白名单已放行 <code>api.openai.com</code>、<code>auth.openai.com</code>、<code>chatgpt.com</code>、<code>api.anthropic.com</code> 等 14 个常用 API/认证域名，并继续拦截 GeoIP、遥测与内网探测；需要隐藏真实出口 IP 时叠加 <code>--upstream socks5h://127.0.0.1:&lt;port&gt;</code>。<code>--offline-local-only</code> 仅用于本机模型（如 Ollama / vLLM）。</div>
+
+      <h3>11.2 接入本机系统 HTTP 代理示例（单命令 vs 固定端口联动防火墙）</h3>
+      <p>如果 Windows「设置 → 网络和 Internet → 代理」中显示本机代理为 <code>http://localhost:&lt;端口&gt;</code>（以下用通用占位端口 <code>7890</code> 示范，请替换为你的实际端口），建议写成 <strong><code>http://127.0.0.1:7890</code></strong>——比 <code>localhost</code> 更稳，避免 Windows 优先解析到 IPv6 <code>::1</code> 而连不上仅监听 IPv4 的代理软件。</p>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre># 方式 1：单命令直接启动（内嵌回环代理 + 自动退出清理，最省事）
+aph launch codex --privacy-shield --with-net-proxy --upstream http://127.0.0.1:7890 --require-upstream
+aph launch cursor --privacy-shield --with-net-proxy --upstream http://127.0.0.1:7890 --require-upstream
+
+# 方式 2：固定端口常驻代理（配合 L3 Kill-Switch 防火墙规则必用）
+# 终端 A：常驻启动 18080 端口回环白名单代理
+aph net-proxy --bind 127.0.0.1:18080 --upstream http://127.0.0.1:7890 --require-upstream
+# 终端 B：指向固定端口 18080 启动（不要再加 --with-net-proxy）
+aph launch cursor --privacy-shield --proxy http://127.0.0.1:18080
+aph launch codex  --privacy-shield --proxy http://127.0.0.1:18080</pre></div>
+      <div class="callout ok"><strong>使用提示：</strong>不要在云端模式下加 <code>--offline-local-only</code>；<code>--require-upstream</code> 确保绝不降级成直连。如果上游代理支持 Mixed Port（同时兼容 HTTP 与 SOCKS5），也可改写为 <code>socks5h://127.0.0.1:7890</code>。若某 IDE 登录域名在 <code>aph audit --today</code> 中触发 <code>NET-ALLOWLIST-001</code>，通过 <code>--allow-domain &lt;域名&gt;</code> 或写入 <code>~/.aph/net-proxy.toml</code> 放行即可。</div>
+
+      <h3>11.3 可选配置文件（<code>~/.aph/net-proxy.toml</code>）</h3>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>[upstream]
+url = "socks5h://127.0.0.1:1080"
+
+[allow]
+domains = "api.openai.com,api.anthropic.com,generativelanguage.googleapis.com"</pre></div>
+
+      <h3>11.4 常见拦截规则与代理响应头（<code>X-APH-Rule</code>）</h3>
+      <table>
+        <thead><tr><th>规则 ID</th><th>触发原因</th><th>处理建议</th></tr></thead>
+        <tbody>
+          <tr><td><code>NET-GEOIP-001</code></td><td>目标命中公网 IP 查询或 GeoIP 定位域名。</td><td>检查是否有插件或遥测模块试图探查位置。</td></tr>
+          <tr><td><code>NET-TELEMETRY-001</code></td><td>目标命中遥测、分析或崩溃上报端点。</td><td>保持默认拦截即可。</td></tr>
+          <tr><td><code>NET-LAN-BLOCK-001</code></td><td>试图访问私有网段、链路本地或云元数据 IP（如 <code>169.254.169.254</code>）。</td><td>避免 Agent 扫描内网或读取宿主拓扑。</td></tr>
+          <tr><td><code>NET-RAW-IP-001</code></td><td>试图绕过域名白名单直接访问裸公网 IP。</td><td>如确需放行，仅在受控调试中显式传 <code>--allow-raw-ip</code>。</td></tr>
+          <tr><td><code>NET-ALLOWLIST-001</code></td><td>目标域名不在默认 13 条 AI API 白名单或自定义 <code>--allow-domain</code> 中。</td><td>确认可信后通过 <code>--allow-domain &lt;host&gt;</code> 追加。</td></tr>
+          <tr><td><code>NET-REBIND-001</code></td><td>直连模式下 DNS 解析结果落入回环或内网地址（疑似 DNS 重绑定）。</td><td>立即排查异常域名或改用 <code>--upstream socks5h://...</code>。</td></tr>
+          <tr><td><code>NET-OFFLINE-001</code></td><td>已启用 <code>--offline-local-only</code>，拦截一切非回环出站。</td><td>仅允许访问本机回环推理服务（如 <code>127.0.0.1</code>）。</td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout warn"><strong>TCP/IP 物理边界说明：</strong>只要 Agent/IDE 访问云端模型 API，对方服务器必然在传输层看到连接来源的公网 IP 并可做 GeoIP 反查。APH 本身不伪造指纹、也不解密 TLS；若要隐藏真实出口公网 IP，必须配合 <code>--upstream socks5h://...</code> 走你自己的代理/VPN/WireGuard 出口（加 <code>--require-upstream</code> 与 L3 Kill-Switch 防直连），或配合 <code>--offline-local-only</code> 仅使用本机模型。</div>
     </section>
   </main>
 </div>

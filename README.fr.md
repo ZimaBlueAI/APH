@@ -124,6 +124,33 @@ aph run --guard ./data --mode alert -- codex
 
 Le mode `alert` signale les changements détectés sans les annuler. Avant d’essayer `rollback`, vérifiez sur une copie de test que vous disposez d’un état de référence et d’instantanés. Pour les données qui doivent rester sur place, utilisez l’isolation du système d’exploitation et l’inférence locale.
 
+## Protection IP et géolocalisation (L1–L4)
+
+Défense en Rust sûr (sans dépendance tierce, sans modification binaire et sans déchiffrement TLS) contre la collecte d’IP locale, le scan LAN, la géolocalisation OS, les fuites WebRTC/DNS et les requêtes GeoIP/télémétrie :
+
+```sh
+# L1 : masquer IPv4 locale/publique, MAC/BSSID et GPS (auto avec APH_PRIVACY_SHIELD=1)
+echo 'ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff' | aph sanitize --redact-net-geo
+
+# L2 + L4 : mode cloud (garde ChatGPT/Codex/Claude actifs ; bloque GeoIP/télémétrie/LAN)
+aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+aph launch codex --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+
+# Mode hors ligne local uniquement (bloque TOUT domaine externe, y compris chatgpt.com)
+aph launch codex --privacy-shield --with-net-proxy --offline-local-only
+
+# L3 : audit en lecture seule et scripts réversibles (localisation OS + coupe-circuit)
+aph privacy audit
+aph privacy harden --agent cursor --proxy-port 18080 --out aph-harden.ps1
+aph privacy harden --revert --out aph-revert.ps1
+
+# L4 : proxy local en liste blanche et bac à sable durci
+aph net-proxy --bind 127.0.0.1:18080 --upstream socks5h://127.0.0.1:1080 --require-upstream
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080
+```
+
+> **Limite TCP/IP :** Une API cloud voit toujours l’IP source de connexion. Pour masquer votre IP publique réelle, passez par `--upstream socks5h://...` avec `--require-upstream` et le coupe-circuit L3, ou utilisez des modèles locaux avec `--offline-local-only`.
+
 ## Examiner et gérer les journaux de session
 
 La première commande affiche les cinq fichiers les plus volumineux sans rechercher de secrets. La seconde signale les fuites potentielles de gravité élevée ou critique.

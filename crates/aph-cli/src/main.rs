@@ -5,7 +5,7 @@ use aph_core::{
     json_escape, normalize_payload, parse_json, AgentKind, DecisionKind, HookEventKind, JsonValue,
     NormalizedEvent, PolicyDecision,
 };
-use aph_detector::{compact_tool_output, evaluate_event};
+use aph_detector::{compact_tool_output_with_net_geo, evaluate_event};
 use aph_policy::{parse_simple_toml, PolicyConfig};
 use std::env;
 use std::fs;
@@ -17,7 +17,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 mod advisor;
 mod gate;
 mod host_guard;
+mod net_proxy;
 mod octarus_bridge;
+mod privacy;
 mod sandbox;
 mod session;
 mod session_maint;
@@ -112,6 +114,19 @@ fn main() {
         },
         "sandbox" => {
             if let Err(e) = sandbox::cmd_sandbox(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "net-proxy" => {
+            if let Err(e) = net_proxy::cmd_net_proxy(&args[2..], &aph_state_dir(), &default_audit_log_path()) {
+                eprintln!("{e}");
+                process::exit(2);
+            }
+        }
+        "privacy" => {
+            let policy = load_active_policy(None).unwrap_or_default();
+            if let Err(e) = privacy::cmd_privacy(&args[2..], &aph_state_dir(), &policy) {
                 eprintln!("{e}");
                 process::exit(2);
             }
@@ -213,7 +228,18 @@ fn print_help() {
          \x20 aph vault seal <file> [--tool age|gpg] [--apply]\n\
          \x20                                    调用系统 age / gpg AES-256 交互加密敏感文件\n\
          \x20 aph vault watch [--interval 3] [--kill-unauthorized] [--no-popup] [--once]\n\
-         \x20                                    宿主机巡检未授权 Agent（Unix 含 CWD 检测）并弹窗/告警",
+         \x20                                    宿主机巡检未授权 Agent（Unix 含 CWD 检测）并弹窗/告警\n\n\
+         [8] IP 与地理位置屏蔽（Privacy Shield · L1-L4）\n\
+         \x20 aph privacy audit [--os windows|macos|linux] [--json]\n\
+         \x20                                    只读体检策略、OS 定位服务、防直连防火墙与环境净化状态\n\
+         \x20 aph privacy harden [--agent all|<name>] [--exe <path>...] [--proxy-port 18080] [--revert]\n\
+         \x20                                    生成可逆定位关闭与按进程防直连 Kill-Switch 脚本\n\
+         \x20 aph net-proxy [--bind 127.0.0.1:18080] [--upstream http://...|socks5h://...] [--offline-local-only]\n\
+         \x20                                    启动零依赖回环域名白名单代理（禁 GeoIP/遥测/内网/裸 IP/重绑定）\n\
+         \x20 aph launch <agent> --privacy-shield [--with-net-proxy --upstream socks5h://127.0.0.1:<port>]\n\
+         \x20                                    净化环境与时区、禁用 Electron WebRTC UDP 泄露并托管本地代理\n\
+         \x20 aph sandbox plan --privacy-shield [--proxy-port 18080] [--os windows|macos|linux]\n\
+         \x20                                    生成防定位/防设备泄露且仅放行回环代理的 OS 沙箱配置",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -603,6 +629,7 @@ fn cmd_status() {
     println!("  [P0] Hook Integrity   : modify_security_hooks={}", cfg.fs_modify_security_hooks.as_str());
     println!("  [P0] File Sentinel    : aph watch / aph run + TAMPER-002 silent-redaction guard");
     println!("  [P1] Host Defense     : launch / proc-guard / net-watch / client-audit / sandbox (v0.4)");
+    println!("  [P0] Privacy Shield   : L1-L4 IP/Geo shield (`aph privacy audit|harden`, `aph net-proxy`, `--privacy-shield`)");
     let vault_cfg = vault::load_vault_config(&aph_state_dir());
     println!(
         "  [P0] Project Vault    : {} configured project(s) (`aph vault list`)",
@@ -1021,6 +1048,9 @@ fn cmd_sanitize(args: &[String]) {
     let mut keep_head: usize = 20;
     let mut keep_tail: usize = 50;
     let mut focus_errors = true;
+    let mut redact_net_geo = env::var("APH_PRIVACY_SHIELD")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
 
     let mut i = 0;
     while i < args.len() {
@@ -1041,6 +1071,10 @@ fn cmd_sanitize(args: &[String]) {
                 focus_errors = false;
                 i += 1;
             }
+            "--redact-net-geo" => {
+                redact_net_geo = true;
+                i += 1;
+            }
             _ => i += 1,
         }
     }
@@ -1050,7 +1084,8 @@ fn cmd_sanitize(args: &[String]) {
         println!("{{\"overwriteResult\":\"[APH sanitize read error]\"}}");
         return;
     }
-    let (clean, changed) = compact_tool_output(&buf, max_lines, keep_head, keep_tail, focus_errors);
+    let (clean, changed) =
+        compact_tool_output_with_net_geo(&buf, max_lines, keep_head, keep_tail, focus_errors, redact_net_geo);
     let vault_cfg = vault::load_vault_config(&aph_state_dir());
     let (clean, redacted_hits) = vault::redact_vault_output(&clean, &vault_cfg);
     if changed || redacted_hits > 0 {

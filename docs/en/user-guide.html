@@ -41,6 +41,7 @@
       <li><a href="#ch7">7. Rules and skills</a></li>
       <li><a href="#ch8">8. Troubleshooting</a></li>
       <li><a href="#ch9">9. Host defense &amp; sandbox</a></li>
+      <li><a href="#privacy-shield">10. IP &amp; geo shield (L1–L4)</a></li>
     </ul>
   </aside>
   <main>
@@ -229,6 +230,43 @@ aph sandbox plan --workspace . --offline
 aph sandbox audit-setup --protect ~/.ssh
 aph sandbox audit-check --live</pre></div>
       <div class="callout warn"><strong>Honest boundaries:</strong> <code>aph net-watch</code> inspects IP, port, and local DNS cache only; it does not decrypt HTTPS/TLS traffic. To block read-only access to <code>~/.ssh</code> or sensitive datasets, run clients inside <code>aph sandbox</code>. To record read-only snooping, enable OS auditing via <code>aph sandbox audit-setup</code> as an administrator.</div>
+    </section>
+    <section class="chapter" id="privacy-shield">
+      <h2>10. IP &amp; geolocation privacy shield (L1–L4)</h2>
+      <p>Four pure Safe Rust layers (zero external crates, no client patching, no TLS decryption) reduce local IP, LAN topology, OS location, WebRTC/DNS, and GeoIP exposure:</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre># L3: read-only posture audit &amp; reversible hardening script generation
+aph privacy audit
+aph privacy harden --agent cursor --proxy-port 18080 --out aph-harden.ps1
+aph privacy harden --revert --out aph-revert.ps1
+
+# L4: standalone loopback domain-allowlist proxy (SOCKS5h remote DNS resolution)
+aph net-proxy --bind 127.0.0.1:18080 --upstream socks5h://127.0.0.1:1080 --require-upstream
+
+# L2 + L4: cloud API mode (keep ChatGPT/Codex/Claude working; block GeoIP/telemetry/LAN)
+aph launch codex --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+
+# Local-model-only offline mode (blocks ALL external hosts, including chatgpt.com)
+aph launch codex --privacy-shield --with-net-proxy --offline-local-only
+
+# L4: hardened OS sandbox &amp; L1 output redaction
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080 --os windows
+echo 'ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff gps=39.90421, 116.40739' | aph sanitize --redact-net-geo</pre></div>
+      <h3>10.1 Chaining through an existing local HTTP system proxy</h3>
+      <p>If your OS system proxy is configured as <code>http://localhost:&lt;port&gt;</code> (shown below with placeholder port <code>7890</code>), prefer <strong><code>http://127.0.0.1:7890</code></strong> so Windows does not resolve <code>localhost</code> to IPv6 <code>::1</code> when the proxy listens on IPv4 only:</p>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre># Option 1: Single-command embedded proxy (no extra terminal required)
+aph launch codex --privacy-shield --with-net-proxy --upstream http://127.0.0.1:7890 --require-upstream
+aph launch cursor --privacy-shield --with-net-proxy --upstream http://127.0.0.1:7890 --require-upstream
+
+# Option 2: Fixed-port daemon proxy (required when pairing with L3 firewall kill-switch)
+# Terminal A: keep 127.0.0.1:18080 running
+aph net-proxy --bind 127.0.0.1:18080 --upstream http://127.0.0.1:7890 --require-upstream
+# Terminal B: point clients to 18080 (omit --with-net-proxy)
+aph launch cursor --privacy-shield --proxy http://127.0.0.1:18080
+aph launch codex  --privacy-shield --proxy http://127.0.0.1:18080</pre></div>
+      <div class="callout ok"><strong>Tip:</strong> Omit <code>--offline-local-only</code> for cloud models; <code>--require-upstream</code> prevents silent fallback to direct connections. Mixed-port proxies also accept <code>socks5h://127.0.0.1:7890</code>. If an IDE login host triggers <code>NET-ALLOWLIST-001</code> in <code>aph audit --today</code>, allow it with <code>--allow-domain &lt;host&gt;</code> or in <code>&#126;/.aph/net-proxy.toml</code>.</div>
+      <div class="callout ok"><strong>Cloud vs offline mode:</strong> To keep using ChatGPT/Codex/Claude cloud APIs, omit <code>--offline-local-only</code>. The default allowlist includes 14 common API/auth domains (including <code>api.openai.com</code>, <code>auth.openai.com</code>, <code>chatgpt.com</code>, and <code>api.anthropic.com</code>) while denying GeoIP (<code>NET-GEOIP-001</code>), telemetry (<code>NET-TELEMETRY-001</code>), private/metadata IPs (<code>NET-LAN-BLOCK-001</code>), raw public IPs (<code>NET-RAW-IP-001</code>), non-allowlisted hosts (<code>NET-ALLOWLIST-001</code>), and DNS rebinding (<code>NET-REBIND-001</code>).</div>
+      <div class="callout warn"><strong>TCP/IP boundary:</strong> Any cloud API sees the connection source IP at the transport layer. To mask your real egress IP, route through your own <code>--upstream socks5h://...</code> proxy/VPN with <code>--require-upstream</code> and the L3 kill-switch, or use local models with <code>--offline-local-only</code>.</div>
     </section>
   </main>
 </div>

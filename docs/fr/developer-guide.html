@@ -41,6 +41,7 @@
       <li><a href="#d5">5. Surveillance des fichiers</a></li>
       <li><a href="#d6">6. Tests et distribution</a></li>
       <li><a href="#d7">7. Licence et contributions</a></li>
+      <li><a href="#privacy-arch">8. Noyau Privacy Shield (L1–L4)</a></li>
     </ul>
   </aside>
   <main>
@@ -113,7 +114,7 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
 
         <rect x="110" y="130" width="540" height="68" rx="12" fill="#16212B"/>
         <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">aph-cli (single binary: aph / aph.exe)</text>
-        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs  ·  watch.rs  ·  terminal.rs  ·  gate.rs (Trifecta + Stop)  ·  advisor.rs  ·  session.rs  ·  session_maint.rs</text>
+        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs · watch.rs · host_guard.rs · net_proxy.rs · privacy.rs · sandbox.rs · vault.rs · gate.rs · session.rs</text>
 
         <path d="M92 74 L210 130 M277 74 L300 130 M470 74 L440 130 M662 74 L550 130" stroke="#8C5826" stroke-width="2" fill="none"/>
       </svg>
@@ -125,6 +126,8 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
         <tr><td><code>aph-cli/src/main.rs</code></td><td>Commandes, chemins d’installation, politiques et aperçu des adaptateurs.</td></tr>
         <tr><td><code>session.rs</code>, <code>session_maint.rs</code></td><td>Contrôles périodiques, recherche de journaux, détection de fuites, sauvegarde et restauration.</td></tr>
         <tr><td><code>watch.rs</code>, <code>terminal.rs</code></td><td>Références de fichiers, verrous, restauration et affichage.</td></tr>
+        <tr><td><code>host_guard.rs</code>, <code>net_proxy.rs</code></td><td>Surveillance hôte/sorties (<code>EndpointClass::GeoIp</code>), lancement protégé et proxy local (SOCKS5h <code>ATYP=0x03</code>).</td></tr>
+        <tr><td><code>privacy.rs</code>, <code>sandbox.rs</code>, <code>vault.rs</code></td><td>Audit OS lecture seule, scripts réversibles, bacs à sable durcis et coffre-fort de projets.</td></tr>
         <tr><td><code>advisor.rs</code>, <code>gate.rs</code></td><td>Analyse des règles et des skills, contrôle de session et vérifications de fin de tâche.</td></tr>
       </tbody></table>
     </section>
@@ -174,6 +177,21 @@ cargo build --release --workspace
       <h2>7. Licence et contributions</h2>
       <p>Consultez les textes anglais et chinois de <code>LICENSE</code> et <code>COMMERCIAL-LICENSE.md</code> dans le dépôt ou le paquet. La licence <code>LicenseRef-APH-NC-NoClaude-1.0</code> associe PolyForm Noncommercial 1.0.0 aux exclusions de la section 2B. La section 2B(d) traite des utilisateurs indépendants protégeant leurs propres sessions Claude Code. Pour une autorisation commerciale, écrivez à <code>business@zimablueai.com</code>.</p>
       <p>Veillez à la cohérence de <code>robots.txt</code> et de <code>TDM-RESERVATION.json</code> avec les avis du projet. Excluez les résultats de compilation et les exemples privés des contributions.</p>
+    </section>
+    <section class="chapter" id="privacy-arch">
+      <h2>8. Noyau Privacy Shield (L1–L4)</h2>
+      <ul>
+        <li><strong>L1 (<code>crates/aph-detector/src/lib.rs</code>) :</strong> Extension de <code>detect_system_settings</code> et <code>detect_system_identity_file_read</code> (synchronisée avec <code>rules/identity.toml</code>) plus <code>sanitize_network_and_geo</code> et <code>compact_tool_output_with_net_geo</code> sans regex (préserve <code>127.x.x.x</code> et les versions <code>v1.2.3.4</code>).</li>
+        <li><strong>L2 (<code>host_guard.rs</code>) :</strong> <code>build_privacy_launch_plan</code> nettoie les variables SSH/session, définit <code>TZ=UTC</code>/<code>LANG=C.UTF-8</code> et les options WebRTC/DNS pour Electron. <code>resolve_app_registry</code> privilégie l’exécutable bureau <code>.exe</code> sur les scripts <code>.cmd</code>/<code>.bat</code> sous Windows. <code>classify_endpoint</code> classe les domaines GeoIP en <code>NET-GEOIP-001</code> (<code>p0</code>).</li>
+        <li><strong>L3 (<code>privacy.rs</code>) :</strong> Audit lecture seule (<code>parse_windows_location_audit</code>) et génération de scripts réversibles. Sous Windows WFP, les règles <code>Block</code> priment sur <code>Allow</code> : <code>build_windows_harden_ps1</code> bloque explicitement les plages non-bouclage (<code>0.0.0.1-126.255.255.255</code>, <code>128.0.0.0-255.255.255.255</code>, <code>::2-ffff:...</code>) afin de préserver <code>127.0.0.1:&lt;proxy_port&gt;</code>, et ignore les shims <code>.cmd</code>/<code>.bat</code>.</li>
+        <li><strong>L4 (<code>net_proxy.rs</code>, <code>sandbox.rs</code>) :</strong> Écoute bouclage uniquement, plafond de 256 connexions et 16 Kio d’en-têtes, liste blanche par défaut de 14 domaines API/auth (dont <code>auth.openai.com</code>), SOCKS5h RFC 1928 avec <code>ATYP=0x03</code> (zéro fuite DNS locale) et garde anti-rebinding <code>NET-REBIND-001</code>. Le proxy intégré à <code>aph launch</code> tourne avec <code>quiet = true</code> pour ne pas polluer les TUI interactifs et affiche le total bloqué lors de <code>EmbeddedProxyHandle::shutdown()</code>.</li>
+      </ul>
+      <div class="code-wrap"><button class="copy-btn">Copier</button><pre>cargo test -p aph-detector privacy_shield
+cargo test -p aph-cli net_proxy
+cargo test -p aph-cli privacy
+cargo test -p aph-cli host_guard
+cargo test -p aph-cli sandbox
+cargo test --test docs_cli</pre></div>
     </section>
   </main>
 </div>

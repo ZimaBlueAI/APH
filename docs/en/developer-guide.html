@@ -41,6 +41,7 @@
       <li><a href="#d5">5. File watcher internals</a></li>
       <li><a href="#d6">6. Tests and packaging</a></li>
       <li><a href="#d7">7. License and contributions</a></li>
+      <li><a href="#privacy-arch">8. Privacy shield internals (L1–L4)</a></li>
     </ul>
   </aside>
   <main>
@@ -113,7 +114,7 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
 
         <rect x="110" y="130" width="540" height="68" rx="12" fill="#16212B"/>
         <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">aph-cli (single binary: aph / aph.exe)</text>
-        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs  ·  watch.rs  ·  terminal.rs  ·  gate.rs (Trifecta + Stop)  ·  advisor.rs  ·  session.rs  ·  session_maint.rs</text>
+        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs · watch.rs · host_guard.rs · net_proxy.rs · privacy.rs · sandbox.rs · vault.rs · gate.rs · session.rs</text>
 
         <path d="M92 74 L210 130 M277 74 L300 130 M470 74 L440 130 M662 74 L550 130" stroke="#8C5826" stroke-width="2" fill="none"/>
       </svg>
@@ -125,6 +126,8 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
         <tr><td><code>aph-cli/src/main.rs</code></td><td>Dispatch, installed paths, policies and adapter previews.</td></tr>
         <tr><td><code>session.rs</code>, <code>session_maint.rs</code></td><td>Polling, discovery, leak checks, backups and recovery.</td></tr>
         <tr><td><code>watch.rs</code>, <code>terminal.rs</code></td><td>File baselines, locks, rollback and terminal output.</td></tr>
+        <tr><td><code>host_guard.rs</code>, <code>net_proxy.rs</code></td><td>Process/egress watch (<code>EndpointClass::GeoIp</code>), managed launch shield, and loopback whitelist proxy (SOCKS5h <code>ATYP=0x03</code>).</td></tr>
+        <tr><td><code>privacy.rs</code>, <code>sandbox.rs</code>, <code>vault.rs</code></td><td>Read-only OS location/firewall audit, reversible hardening scripts, hardened sandbox plans, and project vault.</td></tr>
         <tr><td><code>advisor.rs</code>, <code>gate.rs</code></td><td>Rule and skill review, session guard and Stop checks.</td></tr>
       </tbody></table>
     </section>
@@ -174,6 +177,21 @@ cargo build --release --workspace
       <h2>7. License and contributions</h2>
       <p>Read the English and Chinese text of <code>LICENSE</code> and <code>COMMERCIAL-LICENSE.md</code> in the repository or distribution. The project identifies its license as <code>LicenseRef-APH-NC-NoClaude-1.0</code>. It combines PolyForm Noncommercial 1.0.0 with section 2B exclusions. Section 2B(d) covers independent users protecting their own Claude Code sessions. For commercial permission contact <code>business@zimablueai.com</code>.</p>
       <p>Keep <code>robots.txt</code> and <code>TDM-RESERVATION.json</code> aligned with the project notices. Exclude build outputs and private samples from contributions.</p>
+    </section>
+    <section class="chapter" id="privacy-arch">
+      <h2>8. Privacy shield internals (L1–L4)</h2>
+      <ul>
+        <li><strong>L1 (<code>crates/aph-detector/src/lib.rs</code>):</strong> Expanded <code>detect_system_settings</code> and <code>detect_system_identity_file_read</code> (synced with <code>rules/identity.toml</code>) plus zero-regex <code>sanitize_network_and_geo</code> and <code>compact_tool_output_with_net_geo</code> preserving loopback (<code>127.x.x.x</code>) and version strings (<code>v1.2.3.4</code>).</li>
+        <li><strong>L2 (<code>host_guard.rs</code>):</strong> <code>build_privacy_launch_plan</code> strips SSH/session env vars, sets <code>TZ=UTC</code>/<code>LANG=C.UTF-8</code> and proxy vars, and adds Electron WebRTC/DNS flags only for desktop IDE binaries. <code>resolve_app_registry</code> prefers desktop <code>.exe</code> over <code>.cmd</code>/<code>.bat</code> shims on Windows. <code>classify_endpoint</code> classifies GeoIP lookups as <code>NET-GEOIP-001</code> (<code>p0</code>).</li>
+        <li><strong>L3 (<code>privacy.rs</code>):</strong> Read-only <code>audit</code> (<code>parse_windows_location_audit</code>) and reversible script generators. Because Windows WFP <code>Block</code> rules override <code>Allow</code>, <code>build_windows_harden_ps1</code> uses explicit non-loopback IP ranges (<code>0.0.0.1-126.255.255.255</code>, <code>128.0.0.0-255.255.255.255</code>, and <code>::2-ffff:...</code>) so <code>127.0.0.1:&lt;proxy_port&gt;</code> remains reachable, and skips <code>.cmd</code>/<code>.bat</code> shims.</li>
+        <li><strong>L4 (<code>net_proxy.rs</code>, <code>sandbox.rs</code>):</strong> Loopback-only bind, 256 concurrent connection cap, 16 KiB header limit, default 14-domain AI API/auth allowlist (including <code>auth.openai.com</code>), RFC 1928 SOCKS5h with <code>ATYP=0x03</code> for zero local DNS leak, and <code>NET-REBIND-001</code> DNS rebinding guard. Embedded launch proxies run with <code>quiet = true</code> so deny logs never corrupt interactive TUIs, reporting total denials on <code>EmbeddedProxyHandle::shutdown()</code>.</li>
+      </ul>
+      <div class="code-wrap"><button class="copy-btn">Copy</button><pre>cargo test -p aph-detector privacy_shield
+cargo test -p aph-cli net_proxy
+cargo test -p aph-cli privacy
+cargo test -p aph-cli host_guard
+cargo test -p aph-cli sandbox
+cargo test --test docs_cli</pre></div>
     </section>
   </main>
 </div>

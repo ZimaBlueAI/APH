@@ -30,6 +30,7 @@
 | 怕更新后偷偷塞入高熵原生扫描模块 | `aph client-audit --init-baseline` | 建立二进制与熵值基线，更新后再跑 `aph client-audit` |
 | 怕模型静默删掉科研数据或笔记 | `aph run --preset research --lock-ro ./notes -- claude` | OS 只读锁 + 影子库快照回滚 + 弹窗警告 |
 | 怕客户端只读偷看 `~/.ssh` / 机密目录 | `aph sandbox plan --workspace . --offline` | 生成 `.wsb` / `bwrap` / Seatbelt 隔离与只读审计脚本 |
+| 怕 Agent/IDE 探测本地 IP 与地理位置 | `aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080` | L1-L4 屏蔽：禁 WebRTC/DNS/时区泄露 + 回环白名单代理 + 定位与防火墙 Kill-Switch |
 | 机密项目仅限指定 Agent、禁 Git 推送/外传 | `aph vault add <id> --path <dir> --allow-agent antigravity` | 白名单门禁、传输层 `lock-git`、防搬运/`init-ignore`/`audit-sessions`/`sandbox`/`grant`（v0.5） |
 | 会话日志膨胀且可能藏有密钥 | `aph session leaks --min-severity high` | 只读脱敏扫泄密；`aph session clean --mode slim` 预览瘦身 |
 
@@ -156,6 +157,29 @@ aph notify-octarus --url http://127.0.0.1:8080 --rule READ-SNOOP-001 --severity 
 可选联动：为 `watch` / `run` / `proc-guard` / `net-watch` / `client-audit` / `launch` / `sandbox audit-check` 传入 `--notify-octarus http://127.0.0.1:<port>`（及可选 `--octarus-lease <ID>`），并通过环境变量 `OCTARUS_APH_BRIDGE_HMAC_SECRET`（≥32 字节）或 `OCTARUS_OPERATOR_ADMIN_TOKEN` 提供鉴权，即可在零第三方依赖下向本机 Octarus 回环桥推送脱敏 P0/P1 告警（不传输原始命令、文件路径、内容或密钥）。
 
 诚实边界：`aph net-watch` 仅观察 IP/端口与本机 DNS 缓存，无法透视 HTTPS/TLS 加密包内字段；抓「只读偷看」需要启用系统级审计（`audit-setup`）并由管理员授权；彻底阻止读取敏感目录应使用 `aph sandbox` 提供的操作系统隔离。
+
+## IP 与地理位置屏蔽（Privacy Shield · L1–L4）
+
+针对 Agent 与 Electron/Code IDE 读取本机网卡 IP、局域网拓扑、系统定位服务、WebRTC/DNS 泄露与遥测/GeoIP 探测，APH 提供四层纯安全 Rust（零第三方依赖、不篡改客户端二进制、不解密 TLS）防护：
+
+```sh
+# L1: 扩充 PRIVACY-001 规则与脱敏输出（内网/公网 IP、MAC/BSSID、高精度 GPS）
+echo 'ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff' | aph sanitize --redact-net-geo
+
+# L2 + L4: 净化时区/环境、禁用 Electron WebRTC 非代理 UDP，并内嵌回环域名白名单代理
+aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+
+# L3: 只读体检 + 生成可逆 OS 定位锁定与按进程防直连 Kill-Switch 防火墙脚本
+aph privacy audit
+aph privacy harden --agent cursor --proxy-port 18080 --out aph-harden.ps1
+aph privacy harden --revert --out aph-revert.ps1
+
+# L4: 独立启动回环白名单代理 / 生成隔离沙箱配置
+aph net-proxy --bind 127.0.0.1:18080 --upstream socks5h://127.0.0.1:1080 --require-upstream
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080
+```
+
+> **TCP/IP 物理边界**：只要访问云端模型 API，服务端必然在传输层看到连接来源的公网 IP；要隐藏真实出口公网 IP，必须使用 `--upstream` 经由你自己的代理/VPN/WireGuard 出口（配合 `--require-upstream` 与 L3 Kill-Switch 防直连），或配合 `--offline-local-only` 仅使用本机模型。
 
 ## 机密项目保险库与 Hook 接线（v0.5）
 

@@ -41,6 +41,7 @@
       <li><a href="#d5">5. 哨兵内核（watch.rs）</a></li>
       <li><a href="#d6">6. 测试矩阵与发布流水线</a></li>
       <li><a href="#d7">7. 中美法许可与贡献规范</a></li>
+      <li><a href="#privacy-arch">8. Privacy Shield 内核（L1–L4）</a></li>
     </ul>
   </aside>
 
@@ -127,7 +128,7 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
 
         <rect x="110" y="130" width="540" height="68" rx="12" fill="#16212B"/>
         <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">aph-cli (single binary: aph / aph.exe)</text>
-        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs  ·  watch.rs  ·  terminal.rs  ·  gate.rs (Trifecta + Stop)  ·  advisor.rs  ·  session.rs  ·  session_maint.rs</text>
+        <text x="380" y="180" text-anchor="middle" font-size="11.5" fill="#C7D5E0">main.rs · watch.rs · host_guard.rs · net_proxy.rs · privacy.rs · sandbox.rs · vault.rs · gate.rs · session.rs</text>
 
         <path d="M92 74 L210 130 M277 74 L300 130 M470 74 L440 130 M662 74 L550 130" stroke="#8C5826" stroke-width="2" fill="none"/>
       </svg>
@@ -136,9 +137,13 @@ cargo run -q -p aph-cli -- session --agent orca,qodor --format json</pre></div>
         <tbody>
           <tr><td><code>crates/aph-core</code></td><td>手写零依赖 JSON 解析/转义、<code>AgentKind</code>、<code>NormalizedEvent</code>、<code>PolicyDecision</code> 及三套线协议格式化。</td></tr>
           <tr><td><code>crates/aph-policy</code></td><td>扁平/二级节 TOML 解析器与 <code>PolicyConfig</code>（覆盖身份、凭证、7 大科研域、网络、文件、审计）。</td></tr>
-          <tr><td><code>crates/aph-detector</code></td><td>规则评估引擎（<code>TAMPER-001/002</code>、<code>PRIV-001</code>、<code>FS-001</code>、<code>SECRET-001</code>、<code>RESEARCH-*</code>、<code>TRIFECTA</code> 三腿判别、泄密与供应链扫描）。</td></tr>
+          <tr><td><code>crates/aph-detector</code></td><td>规则评估引擎（<code>TAMPER-001/002</code>、<code>PRIVACY-001</code>、<code>PRIV-001</code>、<code>FS-001</code>、<code>SECRET-001</code>、<code>RESEARCH-*</code>、<code>TRIFECTA</code> 三腿判别、<code>sanitize_network_and_geo</code> 脱敏与泄密/供应链扫描）。</td></tr>
           <tr><td><code>crates/aph-audit</code></td><td>本地最小化脱敏审计日志写入器（<code>audit.jsonl</code>）。</td></tr>
           <tr><td><code>crates/aph-cli/src/watch.rs</code></td><td>伴随哨兵 <code>aph run</code> / <code>aph watch</code>、<code>OsLockGuard</code>、<code>ShadowVault</code>、<code>compare_conservation</code>。</td></tr>
+          <tr><td><code>host_guard.rs</code></td><td>进程守护、出站哨兵（<code>EndpointClass::GeoIp</code>）、二进制熵审计与代管启动器（<code>build_privacy_launch_plan</code>）。</td></tr>
+          <tr><td><code>net_proxy.rs</code></td><td>零依赖回环域名白名单代理（<code>start_embedded_proxy</code>、SOCKS5h <code>ATYP=0x03</code> 远程 DNS、DNS 重绑定防护）。</td></tr>
+          <tr><td><code>privacy.rs</code></td><td>L3 只读隐私审计（<code>parse_windows_location_audit</code>）与 Windows/macOS/Linux 可逆加固脚本生成器。</td></tr>
+          <tr><td><code>sandbox.rs</code> / <code>vault.rs</code> / <code>octarus_bridge.rs</code></td><td>最小权限沙箱（<code>.wsb</code> / <code>bwrap</code> / Seatbelt）、机密项目保险库与本机 Octarus HMAC-SHA256 脱敏告警桥。</td></tr>
           <tr><td><code>session.rs</code> / <code>session_maint.rs</code></td><td>工具目录、进程匹配、快照与轮询，日志来源、泄露扫描及备份与恢复。</td></tr>
           <tr><td><code>terminal.rs</code></td><td>共享 TermUi、Progress 与进度条，负责抑制面向脚本的控制字符。</td></tr>
           <tr><td><code>advisor.rs</code></td><td>规则审计、规则文件模板和 Skills 扫描。</td></tr>
@@ -212,6 +217,24 @@ cargo build --release --workspace      # 启用 LTO + codegen-units=1 + strip
           <li>提交 PR 请确保 <code>git status</code> 不含 <code>target/</code> 或真实隐私样本；严禁提交地理位置伪造或合规绕过功能。</li>
         </ul>
       </div>
+    </section>
+
+    <section class="chapter" id="privacy-arch">
+      <h2>8. Privacy Shield 内核架构（L1–L4）</h2>
+      <p>四层防护均严格保持 <code>#![forbid(unsafe_code)]</code> 与零第三方 crate 约束，拒绝客户端注入、硬件指纹伪造与 TLS 解密。</p>
+      <ul>
+        <li><strong>L1 · <code>crates/aph-detector/src/lib.rs</code>：</strong>扩充 <code>detect_system_settings</code> 与 <code>detect_system_identity_file_read</code>（覆盖 <code>ip addr/route/neigh</code>、<code>arp -a</code>、<code>nmcli</code>、<code>wdutil</code>、<code>airport</code>、<code>GeoClue2</code>、<code>CoreLocation</code>、<code>International\Geo</code>、<code>cdn-cgi/trace</code>、<code>myip.opendns.com</code>、<code>stun:</code>/<code>turn:</code>、<code>/proc/net/*</code>、<code>/etc/localtime</code>），并同步 <code>rules/identity.toml</code>；新增无正则扫描器 <code>sanitize_network_and_geo</code> 与 <code>compact_tool_output_with_net_geo</code>，保留 <code>127.x.x.x</code>、<code>0.0.0.0</code>、<code>255.255.255.255</code> 及版本号（如 <code>v1.2.3.4</code>、<code>version 1.2.3.4</code>）。</li>
+        <li><strong>L2 · <code>crates/aph-cli/src/host_guard.rs</code>：</strong><code>build_privacy_launch_plan(target_name, exe_path, &amp;PrivacyLaunchOpts)</code> 生成可审计的环境剥离、<code>TZ=UTC</code>/<code>LANG=C.UTF-8</code>、代理注入与 Electron WebRTC/DNS 参数计划（不清理 Windows 核心环境变量）；<code>resolve_app_registry</code> 保证已存在的桌面 <code>.exe</code> 覆盖 <code>PATH</code> 中的 <code>.cmd</code>/<code>.bat</code> 垫片；<code>classify_endpoint</code> 独立划分 <code>EndpointClass::GeoIp</code>（<code>NET-GEOIP-001</code>，<code>p0</code>）。</li>
+        <li><strong>L3 · <code>crates/aph-cli/src/privacy.rs</code>：</strong><code>audit</code> 保持纯只读（含可测解析器 <code>parse_windows_location_audit</code>）；<code>harden</code> 仅输出或写入可逆脚本（<code>build_windows_harden_ps1</code>、<code>build_macos_harden_script</code>、<code>build_linux_harden_script</code>）。<strong>Windows WFP 不变量：</strong>因 WFP 中 <code>Block</code> 优先级高于 <code>Allow</code>，脚本必须使用显式非回环 IP 段（<code>0.0.0.1-126.255.255.255</code>、<code>128.0.0.0-255.255.255.255</code> 与 <code>::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff</code>）以保障 <code>127.0.0.1:&lt;proxy_port&gt;</code> 可达，且自动跳过 <code>.cmd</code>/<code>.bat</code> 垫片。</li>
+        <li><strong>L4 · <code>crates/aph-cli/src/net_proxy.rs</code> &amp; <code>sandbox.rs</code>：</strong><code>net_proxy</code> 强制仅绑定 loopback，限制最大并发 <code>256</code> 连接与 <code>16 KiB</code> 请求头；<code>evaluate_proxy_target</code> 按 <code>invalid → loopback → offline → LAN/private → raw IP → GeoIP → telemetry → allowlist</code> 顺序 fail-closed 判定；默认白名单含 <code>auth.openai.com</code> 等 14 条 AI API/认证域名；上游支持 HTTP <code>CONNECT</code> 与 RFC 1928 SOCKS5h（<strong>强制 <code>ATYP=0x03</code> 域名字段</strong>，杜绝本地 DNS 泄露）；直连路径经 <code>connect_direct_with_rebind_guard</code> 防护 DNS 重绑定（<code>NET-REBIND-001</code>）。<strong>TUI 静音不变量：</strong><code>aph launch --with-net-proxy</code> 强制设置 <code>pcfg.quiet = true</code>，避免代理拒绝日志污染 Codex/Claude 等交互式 TUI，改为在会话退出摘要中通过 <code>EmbeddedProxyHandle::shutdown()</code> 汇总拦截次数。<code>sandbox.rs</code> 新增 <code>*_with_opts</code> 变体支持 <code>--privacy-shield</code> 与 <code>--proxy-port</code>。</li>
+      </ul>
+      <div class="code-wrap"><button class="copy-btn">复制</button><pre>cargo test -p aph-detector privacy_shield
+cargo test -p aph-detector sanitizes_local_public_ip_mac_and_gps
+cargo test -p aph-cli net_proxy
+cargo test -p aph-cli privacy
+cargo test -p aph-cli host_guard
+cargo test -p aph-cli sandbox
+cargo test --test docs_cli</pre></div>
     </section>
   </main>
 </div>

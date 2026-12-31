@@ -124,6 +124,33 @@ aph run --guard ./data --mode alert -- codex
 
 In `alert` mode APH only reports detected changes. Before trying `rollback`, verify that a baseline and snapshots are available on a test copy. For data that must remain local, use OS isolation and local inference.
 
+## IP & geolocation privacy shield (L1–L4)
+
+Pure Safe Rust protection (zero third-party crates, no client binary patching, no TLS interception) against local IP probing, LAN scans, OS geolocation, WebRTC/DNS leaks, and GeoIP/telemetry calls:
+
+```sh
+# L1: redact local/public IPv4, MAC/BSSID, and GPS (auto-enabled when APH_PRIVACY_SHIELD=1)
+echo 'ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff' | aph sanitize --redact-net-geo
+
+# L2 + L4: cloud API mode (keeps ChatGPT/Codex/Claude working; blocks GeoIP/telemetry/LAN)
+aph launch cursor --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+aph launch codex --privacy-shield --with-net-proxy --upstream socks5h://127.0.0.1:1080
+
+# Local-model-only offline mode (blocks ALL external hosts, including chatgpt.com)
+aph launch codex --privacy-shield --with-net-proxy --offline-local-only
+
+# L3: read-only audit & reversible OS location/kill-switch hardening scripts
+aph privacy audit
+aph privacy harden --agent cursor --proxy-port 18080 --out aph-harden.ps1
+aph privacy harden --revert --out aph-revert.ps1
+
+# L4: standalone loopback allowlist proxy & hardened OS sandbox configs
+aph net-proxy --bind 127.0.0.1:18080 --upstream socks5h://127.0.0.1:1080 --require-upstream
+aph sandbox plan --workspace . --privacy-shield --proxy-port 18080
+```
+
+> **TCP/IP boundary:** Cloud APIs always see the source IP at the transport layer. To hide your real egress IP, route via `--upstream socks5h://...` with `--require-upstream` and the L3 kill-switch, or use local models with `--offline-local-only`.
+
 ## Review and maintain session logs
 
 The first command lists the five largest files and skips secret detection. The second reports potential leaks rated high or above.

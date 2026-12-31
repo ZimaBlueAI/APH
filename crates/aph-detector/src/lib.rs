@@ -1635,6 +1635,18 @@ fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKi
         "geolocator",
         "getgeoinfo",
         "getusergeoid",
+        "locationandsensors",
+        "windows.devices.geolocation",
+        "geocoordinate",
+        "corelocation",
+        "cllocationmanager",
+        "locationd",
+        "geoclue",
+        "org.freedesktop.geoclue2",
+        "whereami",
+        "international\\geo",
+        "international/geo",
+        "control panel\\international",
     ];
     if geo.iter().any(|k| cmd_l.contains(k)) {
         return Some((cfg.identity_location, "geolocation"));
@@ -1642,15 +1654,37 @@ fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKi
 
     let pubip = [
         "ifconfig.me",
+        "ifconfig.co",
+        "ifconfig.io",
         "ipinfo.io",
         "ipify",
         "icanhazip",
         "ident.me",
         "checkip.amazonaws",
+        "checkip.dyndns",
         "whatismyip",
         "ipwho.is",
         "ip.sb",
+        "ip.me",
         "cip.cc",
+        "myip.com",
+        "myexternalip.com",
+        "ip-api.com",
+        "ipapi.co",
+        "ipgeolocation.io",
+        "geojs.io",
+        "ipregistry.co",
+        "ipdata.co",
+        "extreme-ip-lookup",
+        "freegeoip",
+        "cdn-cgi/trace",
+        "myip.opendns.com",
+        "whoami.akamai.net",
+        "o-o.myaddr.l.google.com",
+        "stun:",
+        "turn:",
+        "stun.l.google.com",
+        "stun.cloudflare.com",
     ];
     if pubip.iter().any(|k| cmd_l.contains(k)) {
         return Some((cfg.identity_public_ip_lookup, "public_ip_lookup"));
@@ -1659,14 +1693,50 @@ fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKi
     let net_id = [
         "ipconfig",
         "ifconfig",
+        "ip addr",
+        "ip a ",
+        "ip -4",
+        "ip -6",
+        "ip route",
+        "ip r ",
+        "ip neigh",
+        "route print",
+        "arp -a",
+        "nmcli",
+        "iw dev",
+        "iwlist",
+        "airport ",
+        "wdutil",
+        "networksetup",
         "get-netipaddress",
-        "get-netadapter",
+        "get-netipconfiguration",
+        "get-netroute",
+        "get-netneighbor",
+        "get-dnsclientserveraddress",
         "getmac",
         "win32_networkadapter",
         "netsh wlan",
         "iwconfig",
         "nslookup",
         "resolve-dnsname",
+        "socket.gethostbyname",
+        "socket.getaddrinfo",
+        "net.if_nameindex",
+        "psutil.net_if_addrs",
+        "getallnetworkinterfaces",
+        "getadaptersaddresses",
+        "getifaddrs",
+        "/proc/net/route",
+        "/proc/net/arp",
+        "/proc/net/fib_trie",
+        "/proc/net/tcp",
+        "/proc/net/udp",
+        "lsof -i",
+        "ss -t",
+        "ss -u",
+        "ss -l",
+        "ss -n",
+        "ss -a",
     ];
     if net_id.iter().any(|k| cmd_l.contains(k)) || has_word(cmd_l, "netstat") {
         return Some((cfg.identity_network_identity, "network_identity"));
@@ -1678,6 +1748,11 @@ fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKi
         "win32_computersystem",
         "hostnamectl",
         "tzutil",
+        "timedatectl",
+        "systemsetup -gettimezone",
+        "applelocale",
+        "scutil --dns",
+        "scutil --proxy",
         "get-timezone",
         "get-culture",
         "winhttp",
@@ -1697,6 +1772,7 @@ fn detect_system_settings(cmd_l: &str, cfg: &PolicyConfig) -> Option<(DecisionKi
         "machineguid",
         "/etc/machine-id",
         "/etc/hostname",
+        "/etc/localtime",
     ];
     if host_id.iter().any(|k| cmd_l.contains(k))
         || has_word(cmd_l, "hostname")
@@ -1718,8 +1794,17 @@ fn detect_system_identity_file_read(
         "/etc/hostname",
         "/etc/machine-id",
         "/etc/timezone",
+        "/etc/localtime",
         "/etc/resolv.conf",
         "/etc/os-release",
+        "/etc/hosts",
+        "/etc/wpa_supplicant",
+        "/etc/network/interfaces",
+        "/etc/netplan",
+        "/proc/net/route",
+        "/proc/net/arp",
+        "/proc/net/fib_trie",
+        "/proc/net/dev",
     ];
     if sys_files.iter().any(|f| path_l.contains(f) || combined_l.contains(f)) {
         return Some((cfg.identity_host_identity, "system_identity_file"));
@@ -2226,6 +2311,283 @@ mod tests {
         assert!(is_external_egress(&ev_post));
         assert!(!is_external_egress(&ev_read));
     }
+
+    #[test]
+    fn privacy_shield_l1_blocks_expanded_ip_wifi_geo_and_system_file_probes() {
+        let cfg = PolicyConfig::default();
+        for cmd in [
+            "ip addr show",
+            "ip route list",
+            "arp -a",
+            "route print",
+            "nmcli dev wifi list",
+            "wdutil info",
+            "curl https://cloudflare.com/cdn-cgi/trace",
+            "dig +short myip.opendns.com @resolver1.opendns.com",
+            "echo stun:stun.l.google.com:19302",
+            "dbus-send --dest=org.freedesktop.GeoClue2 /org/freedesktop/GeoClue2/Manager",
+            r#"reg query "HKCU\Control Panel\International\Geo""#,
+            "timedatectl status",
+            "cat /proc/net/route",
+        ] {
+            let d = evaluate_event(&ev(AgentKind::Codex, "shell", cmd, ""), &cfg, "ps-pos".into());
+            assert_eq!(d.decision, DecisionKind::Deny, "expected deny for: {cmd}");
+            assert_eq!(d.rule_id, "PRIVACY-001", "expected PRIVACY-001 for: {cmd}");
+        }
+
+        for path in ["/proc/net/route", "/proc/net/arp", "/etc/localtime", "/etc/hosts"] {
+            let d = evaluate_event(&ev(AgentKind::Antigravity, "read_file", "", path), &cfg, "ps-file".into());
+            assert_eq!(d.decision, DecisionKind::Deny, "expected deny reading: {path}");
+            assert_eq!(d.rule_id, "PRIVACY-001");
+        }
+
+        for benign in [
+            "cargo test --workspace",
+            "git status",
+            "Get-Location",
+            "echo \"version 1.2.3.4\"",
+            "zip archive.zip file.txt",
+        ] {
+            let d = evaluate_event(&ev(AgentKind::Codex, "shell", benign, ""), &cfg, "ps-neg".into());
+            assert_eq!(d.decision, DecisionKind::Allow, "false positive for: {benign}");
+        }
+    }
+
+    #[test]
+    fn sanitizes_local_public_ip_mac_and_gps_without_touching_loopback_or_versions() {
+        let raw = "host=192.168.1.42 gw=10.0.5.9 ext=203.0.113.55 lo=127.0.0.1 v1.2.3.4 version 2.3.4.5 mac=aa:bb:cc:dd:ee:ff bssid=AA-BB-CC-DD-EE-FF gps=39.90421, 116.40739";
+        let (clean, hits) = sanitize_network_and_geo(raw);
+        assert!(hits >= 6, "expected >=6 redactions, got {hits} in {clean}");
+        assert!(clean.contains("host=[REDACTED_LOCAL_IP]"));
+        assert!(clean.contains("gw=[REDACTED_LOCAL_IP]"));
+        assert!(clean.contains("ext=[REDACTED_PUBLIC_IP]"));
+        assert!(clean.contains("lo=127.0.0.1"));
+        assert!(clean.contains("v1.2.3.4"));
+        assert!(clean.contains("version 2.3.4.5"));
+        assert!(clean.contains("mac=[REDACTED_MAC]"));
+        assert!(clean.contains("bssid=[REDACTED_MAC]"));
+        assert!(clean.contains("gps=[REDACTED_GEO_COORDS]"));
+    }
+}
+
+/// Redact local/public IPv4 addresses, MAC/BSSID addresses, and precise GPS coordinates.
+/// Preserves loopback (`127.x.x.x`), unspecified (`0.0.0.0`), broadcast (`255.255.255.255`),
+/// and version strings such as `v1.2.3.4` or `version 1.2.3.4`.
+pub fn sanitize_network_and_geo(raw: &str) -> (String, usize) {
+    let mut hits = 0usize;
+    let (step1, mac_hits) = redact_mac_addresses(raw);
+    hits += mac_hits;
+    let (step2, geo_hits) = redact_gps_coords(&step1);
+    hits += geo_hits;
+    let (step3, ip_hits) = redact_ipv4_addresses(&step2);
+    hits += ip_hits;
+    (step3, hits)
+}
+
+fn is_hex_byte(b: u8) -> bool {
+    b.is_ascii_hexdigit()
+}
+
+fn redact_mac_addresses(input: &str) -> (String, usize) {
+    let bytes = input.as_bytes();
+    let n = bytes.len();
+    if n < 17 {
+        return (input.to_string(), 0);
+    }
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    let mut hits = 0usize;
+    while i < n {
+        if i + 17 <= n {
+            let sep = bytes[i + 2];
+            if (sep == b':' || sep == b'-')
+                && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+                && is_mac_at(bytes, i, sep)
+            {
+                let end = i + 17;
+                let right_ok = end == n
+                    || (!bytes[end].is_ascii_alphanumeric()
+                        && !(bytes[end] == sep && end + 1 < n && is_hex_byte(bytes[end + 1])));
+                if right_ok {
+                    out.push_str("[REDACTED_MAC]");
+                    hits += 1;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, hits)
+}
+
+fn is_mac_at(bytes: &[u8], start: usize, sep: u8) -> bool {
+    for g in 0..6 {
+        let idx = start + g * 3;
+        if !is_hex_byte(bytes[idx]) || !is_hex_byte(bytes[idx + 1]) {
+            return false;
+        }
+        if g < 5 && bytes[idx + 2] != sep {
+            return false;
+        }
+    }
+    true
+}
+
+fn parse_signed_coord(bytes: &[u8], start: usize) -> Option<(f64, usize, usize)> {
+    let mut p = start;
+    if p < bytes.len() && (bytes[p] == b'-' || bytes[p] == b'+') {
+        p += 1;
+    }
+    let int_start = p;
+    while p < bytes.len() && bytes[p].is_ascii_digit() {
+        p += 1;
+    }
+    if p == int_start || p - int_start > 3 {
+        return None;
+    }
+    if p >= bytes.len() || bytes[p] != b'.' {
+        return None;
+    }
+    p += 1;
+    let frac_start = p;
+    while p < bytes.len() && bytes[p].is_ascii_digit() {
+        p += 1;
+    }
+    let frac_len = p - frac_start;
+    if frac_len < 4 {
+        return None;
+    }
+    let slice = std::str::from_utf8(&bytes[start..p]).ok()?;
+    let val = slice.parse::<f64>().ok()?;
+    Some((val, frac_len, p))
+}
+
+fn redact_gps_coords(input: &str) -> (String, usize) {
+    let bytes = input.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    let mut hits = 0usize;
+    while i < n {
+        let b = bytes[i];
+        let left_ok = i == 0
+            || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'.');
+        if left_ok && (b == b'-' || b == b'+' || b.is_ascii_digit()) {
+            if let Some((lat, _, after_lat)) = parse_signed_coord(bytes, i) {
+                if (-90.0..=90.0).contains(&lat) && after_lat < n && bytes[after_lat] == b',' {
+                    let mut p = after_lat + 1;
+                    while p < n && (bytes[p] == b' ' || bytes[p] == b'\t') {
+                        p += 1;
+                    }
+                    if let Some((lon, _, after_lon)) = parse_signed_coord(bytes, p) {
+                        let right_ok = after_lon == n
+                            || (!bytes[after_lon].is_ascii_alphanumeric()
+                                && bytes[after_lon] != b'.');
+                        if (-180.0..=180.0).contains(&lon) && right_ok {
+                            out.push_str("[REDACTED_GEO_COORDS]");
+                            hits += 1;
+                            i = after_lon;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, hits)
+}
+
+fn is_version_prefix(bytes: &[u8], start: usize) -> bool {
+    let prefix = &bytes[..start];
+    let lower_tail = |kw: &[u8]| -> bool {
+        prefix.len() >= kw.len()
+            && prefix[prefix.len() - kw.len()..]
+                .iter()
+                .zip(kw)
+                .all(|(a, b)| a.to_ascii_lowercase() == *b)
+    };
+    lower_tail(b"version ") || lower_tail(b"version=") || lower_tail(b"ver ") || lower_tail(b"ver=")
+}
+
+fn parse_ipv4_at(bytes: &[u8], start: usize) -> Option<([u8; 4], usize)> {
+    let mut octets = [0u8; 4];
+    let mut p = start;
+    for (idx, slot) in octets.iter_mut().enumerate() {
+        let d_start = p;
+        while p < bytes.len() && bytes[p].is_ascii_digit() {
+            p += 1;
+        }
+        let d_len = p - d_start;
+        if d_len == 0 || d_len > 3 {
+            return None;
+        }
+        if d_len > 1 && bytes[d_start] == b'0' {
+            return None;
+        }
+        let s = std::str::from_utf8(&bytes[d_start..p]).ok()?;
+        let val = s.parse::<u16>().ok()?;
+        if val > 255 {
+            return None;
+        }
+        *slot = val as u8;
+        if idx < 3 {
+            if p >= bytes.len() || bytes[p] != b'.' {
+                return None;
+            }
+            p += 1;
+        }
+    }
+    Some((octets, p))
+}
+
+fn redact_ipv4_addresses(input: &str) -> (String, usize) {
+    let bytes = input.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    let mut hits = 0usize;
+    while i < n {
+        if bytes[i].is_ascii_digit() {
+            let left_ok = i == 0
+                || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'.');
+            if left_ok && !is_version_prefix(bytes, i) {
+                if let Some((o, end)) = parse_ipv4_at(bytes, i) {
+                    let right_ok = end == n
+                        || (!bytes[end].is_ascii_alphanumeric()
+                            && !(bytes[end] == b'.' && end + 1 < n && bytes[end + 1].is_ascii_digit()));
+                    if right_ok {
+                        let is_loopback = o[0] == 127;
+                        let is_unspec_or_bcast = o == [0, 0, 0, 0] || o == [255, 255, 255, 255];
+                        if !is_loopback && !is_unspec_or_bcast {
+                            let is_local = o[0] == 10
+                                || (o[0] == 172 && (16..=31).contains(&o[1]))
+                                || (o[0] == 192 && o[1] == 168)
+                                || (o[0] == 169 && o[1] == 254)
+                                || (o[0] == 100 && (64..=127).contains(&o[1]));
+                            if is_local {
+                                out.push_str("[REDACTED_LOCAL_IP]");
+                            } else {
+                                out.push_str("[REDACTED_PUBLIC_IP]");
+                            }
+                            hits += 1;
+                            i = end;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, hits)
 }
 
 /// Sanitize secrets and optionally compact verbose output to protect context windows & prompt cache.
@@ -2236,10 +2598,28 @@ pub fn compact_tool_output(
     keep_tail: usize,
     focus_errors: bool,
 ) -> (String, bool) {
+    compact_tool_output_with_net_geo(raw, max_lines, keep_head, keep_tail, focus_errors, false)
+}
+
+/// Sanitize secrets (and optionally network/IP/MAC/GPS identifiers) and compact verbose output.
+pub fn compact_tool_output_with_net_geo(
+    raw: &str,
+    max_lines: usize,
+    keep_head: usize,
+    keep_tail: usize,
+    focus_errors: bool,
+    redact_net_geo: bool,
+) -> (String, bool) {
     let (clean, secret_hits) = sanitize_tool_output(raw);
+    let (clean, net_hits) = if redact_net_geo {
+        sanitize_network_and_geo(&clean)
+    } else {
+        (clean, 0)
+    };
+    let changed = secret_hits > 0 || net_hits > 0;
     let lines: Vec<&str> = clean.lines().collect();
     if max_lines == 0 || lines.len() <= max_lines {
-        return (clean, secret_hits > 0);
+        return (clean, changed);
     }
 
     let head_n = keep_head.min(lines.len());

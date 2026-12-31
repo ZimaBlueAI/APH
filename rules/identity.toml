@@ -1,6 +1,6 @@
-# Identity & fingerprint probe rules (inherited & expanded from block-system-settings.sh)
+# Identity, local IP & geolocation probe rules (inherited & expanded from block-system-settings.sh)
 [rule]
 id = "PRIVACY-001"
 hook = "block-system-settings"
 category = "identity"
-keywords = "tzutil,Get-TimeZone,Get-WinHomeLocation,ifconfig.me,ipinfo.io,ipconfig,getmac,systeminfo,hostname,whoami,winhttp"
+keywords = "tzutil,timedatectl,Get-TimeZone,Get-WinHomeLocation,GeoClue2,CoreLocation,locationd,International\\Geo,ifconfig.me,ifconfig.co,ipinfo.io,ipify,ip-api.com,ipapi.co,cdn-cgi/trace,myip.opendns.com,whoami.akamai.net,stun:,turn:,ipconfig,ifconfig,ip addr,ip route,arp -a,route print,nmcli,iw dev,airport,wdutil,networksetup,getmac,systeminfo,hostname,whoami,winhttp,/proc/net/route,/etc/localtime"

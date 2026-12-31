@@ -62,9 +62,20 @@ const PROBE_BINARIES: &[&str] = &[
     "dmidecode",
     "lscpu",
     "certutil",
+    "arp",
+    "route",
+    "nmcli",
+    "iw",
+    "iwconfig",
+    "airport",
+    "wdutil",
+    "nslookup",
+    "dig",
+    "timedatectl",
+    "networksetup",
 ];
 
-const TELEMETRY_DOMAINS: &[&str] = &[
+pub(crate) const TELEMETRY_DOMAINS: &[&str] = &[
     "sentry.io",
     "statsig",
     "segment.io",
@@ -80,6 +91,38 @@ const TELEMETRY_DOMAINS: &[&str] = &[
     "crashlytics",
     "bugsnag",
     "intercom",
+];
+
+pub(crate) const GEOIP_DOMAINS: &[&str] = &[
+    "ifconfig.me",
+    "ifconfig.co",
+    "ifconfig.io",
+    "ipinfo.io",
+    "ipify.org",
+    "icanhazip.com",
+    "ident.me",
+    "checkip.amazonaws.com",
+    "checkip.dyndns.org",
+    "whatismyipaddress.com",
+    "whatismyip.com",
+    "ipwho.is",
+    "ip.sb",
+    "ip.me",
+    "cip.cc",
+    "myip.com",
+    "myexternalip.com",
+    "ip-api.com",
+    "ipapi.co",
+    "ipgeolocation.io",
+    "geojs.io",
+    "ipregistry.co",
+    "ipdata.co",
+    "extreme-ip-lookup.com",
+    "freegeoip.app",
+    "myip.opendns.com",
+    "whoami.akamai.net",
+    "stun.l.google.com",
+    "stun.cloudflare.com",
 ];
 
 const API_DOMAINS: &[&str] = &[
@@ -137,6 +180,7 @@ pub struct NetConn {
 pub enum EndpointClass {
     Local,
     Api,
+    GeoIp,
     Telemetry,
     Unknown,
 }
@@ -146,6 +190,7 @@ impl EndpointClass {
         match self {
             Self::Local => "LOCAL",
             Self::Api => "API",
+            Self::GeoIp => "GEOIP",
             Self::Telemetry => "TELEMETRY",
             Self::Unknown => "UNKNOWN",
         }
@@ -815,6 +860,12 @@ pub fn classify_endpoint(remote_ip: &str, host_hint: Option<&str>) -> EndpointCl
     }
     if let Some(host) = host_hint {
         let h = host.to_ascii_lowercase();
+        if GEOIP_DOMAINS.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+            || h.starts_with("geoip.")
+            || h.starts_with("geolocation.")
+        {
+            return EndpointClass::GeoIp;
+        }
         if TELEMETRY_DOMAINS.iter().any(|d| h.contains(d)) {
             return EndpointClass::Telemetry;
         }
@@ -1066,15 +1117,21 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
 
         if !watch {
             for c in &conns {
-                if classify_endpoint(&c.remote_ip, c.host_hint.as_deref()) == EndpointClass::Telemetry {
+                let cls = classify_endpoint(&c.remote_ip, c.host_hint.as_deref());
+                if matches!(cls, EndpointClass::Telemetry | EndpointClass::GeoIp) {
+                    let (rule_id, category, sev) = if cls == EndpointClass::GeoIp {
+                        ("NET-GEOIP-001", "identity", "p0")
+                    } else {
+                        ("NET-TELEMETRY-001", "network", "p1")
+                    };
                     let ev = RedactedSensorEvent::new(
                         &c.agent,
                         "host_guard",
                         "net-watch",
                         "deny",
-                        "NET-TELEMETRY-001",
-                        "network",
-                        "p1",
+                        rule_id,
+                        category,
+                        sev,
                         octarus.as_ref().and_then(|cfg| cfg.lease_id.as_deref()),
                         Some(c.pid),
                     );
@@ -1114,6 +1171,7 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
                     let badge = match cls {
                         EndpointClass::Local => ui.dim("LOCAL"),
                         EndpointClass::Api => ui.green("API"),
+                        EndpointClass::GeoIp => ui.red("NET-GEOIP-001"),
                         EndpointClass::Telemetry => ui.red("NET-TELEMETRY-001"),
                         EndpointClass::Unknown => ui.amber("NET-UNKNOWN-001"),
                     };
@@ -1122,7 +1180,9 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
                         "  [{badge}] {} pid={} {} {}:{} (dns={host})",
                         c.agent, c.pid, c.proto, c.remote_ip, c.remote_port
                     );
-                    if cls == EndpointClass::Telemetry {
+                    if cls == EndpointClass::GeoIp {
+                        write_host_audit(audit_log, "NET-GEOIP-001", "identity", "net-watch", "geoip endpoint");
+                    } else if cls == EndpointClass::Telemetry {
                         write_host_audit(audit_log, "NET-TELEMETRY-001", "network", "net-watch", "telemetry endpoint");
                     }
                 }
@@ -1135,17 +1195,18 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
             let cls = classify_endpoint(&c.remote_ip, c.host_hint.as_deref());
             let should_alert = match alert_on.as_str() {
                 "all" => cls != EndpointClass::Local,
-                "unknown" => matches!(cls, EndpointClass::Telemetry | EndpointClass::Unknown),
-                _ => cls == EndpointClass::Telemetry,
+                "unknown" => matches!(cls, EndpointClass::GeoIp | EndpointClass::Telemetry | EndpointClass::Unknown),
+                "geoip" => cls == EndpointClass::GeoIp,
+                _ => matches!(cls, EndpointClass::GeoIp | EndpointClass::Telemetry),
             };
             if should_alert {
                 flagged += 1;
                 let key = (c.pid, c.remote_ip.clone(), c.remote_port);
                 if alerted.insert(key) {
-                    let rule_id = if cls == EndpointClass::Telemetry {
-                        "NET-TELEMETRY-001"
-                    } else {
-                        "NET-UNKNOWN-001"
+                    let (rule_id, category, sev) = match cls {
+                        EndpointClass::GeoIp => ("NET-GEOIP-001", "identity", "p0"),
+                        EndpointClass::Telemetry => ("NET-TELEMETRY-001", "network", "p1"),
+                        _ => ("NET-UNKNOWN-001", "network", "p1"),
                     };
                     ui.clear_line();
                     let host = c.host_hint.as_deref().unwrap_or("-");
@@ -1157,15 +1218,15 @@ pub fn cmd_net_watch(args: &[String], _state_dir: &Path, audit_log: &Path) -> Re
                         c.remote_ip,
                         c.remote_port
                     );
-                    write_host_audit(audit_log, rule_id, "network", "net-watch", &format!("outbound {cls:?}"));
+                    write_host_audit(audit_log, rule_id, category, "net-watch", &format!("outbound {cls:?}"));
                     let ev = RedactedSensorEvent::new(
                         &c.agent,
                         "host_guard",
                         "net-watch",
                         "deny",
                         rule_id,
-                        "network",
-                        "p1",
+                        category,
+                        sev,
                         octarus.as_ref().and_then(|cfg| cfg.lease_id.as_deref()),
                         Some(c.pid),
                     );
@@ -1680,7 +1741,7 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
+pub(crate) fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
     let mut map = BTreeMap::new();
     let builtins: &[(&str, &[&str])] = &[
         ("codex", &["codex"]),
@@ -1689,6 +1750,8 @@ fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
         ("agy", &["agy", "antigravity"]),
         ("antigravity", &["agy", "antigravity"]),
         ("cursor", &["cursor"]),
+        ("code", &["code"]),
+        ("vscode", &["code"]),
         ("grok", &["grok"]),
         ("opencode", &["opencode"]),
         ("gemini", &["gemini"]),
@@ -1715,11 +1778,21 @@ fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
                 ("trae", "Programs\\Trae\\Trae.exe"),
                 ("qoder", "Programs\\Qoder\\Qoder.exe"),
                 ("windsurf", "Programs\\Windsurf\\Windsurf.exe"),
+                ("vscode", "Programs\\Microsoft VS Code\\Code.exe"),
+                ("code", "Programs\\Microsoft VS Code\\Code.exe"),
+                ("antigravity", "Programs\\Antigravity\\Antigravity.exe"),
+                ("agy", "Programs\\Antigravity\\Antigravity.exe"),
             ];
             for (k, rel) in desktop_cands {
                 let p = l.join(rel);
                 if p.is_file() {
-                    map.entry(k.to_string()).or_insert(p);
+                    let replace = map
+                        .get(k)
+                        .map(|existing| is_windows_batch_script(existing))
+                        .unwrap_or(true);
+                    if replace {
+                        map.insert(k.to_string(), p);
+                    }
                 }
             }
         }
@@ -1730,6 +1803,9 @@ fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
             ("claude-desktop", "/Applications/Claude.app/Contents/MacOS/Claude"),
             ("cursor", "/Applications/Cursor.app/Contents/MacOS/Cursor"),
             ("trae", "/Applications/Trae.app/Contents/MacOS/Trae"),
+            ("vscode", "/Applications/Visual Studio Code.app/Contents/MacOS/Electron"),
+            ("code", "/Applications/Visual Studio Code.app/Contents/MacOS/Electron"),
+            ("antigravity", "/Applications/Antigravity.app/Contents/MacOS/Antigravity"),
         ];
         for (k, p) in mac_apps {
             let pb = PathBuf::from(p);
@@ -1755,11 +1831,125 @@ fn resolve_app_registry(state_dir: &Path) -> BTreeMap<String, PathBuf> {
     map
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct PrivacyLaunchOpts {
+    pub enabled: bool,
+    pub neutral_locale: bool,
+    pub proxy_url: Option<String>,
+    pub force_electron_flags: bool,
+    pub no_electron_flags: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivacyLaunchPlan {
+    pub env_set: BTreeMap<String, String>,
+    pub env_remove: Vec<String>,
+    pub prepend_args: Vec<String>,
+    pub is_electron_ide: bool,
+}
+
+const ELECTRON_IDE_NAMES: &[&str] = &[
+    "cursor",
+    "windsurf",
+    "trae",
+    "qoder",
+    "antigravity",
+    "agy",
+    "claude-desktop",
+    "code",
+    "vscode",
+];
+
+/// Build an auditable, non-destructive privacy launch plan (env sanitization + proxy + Electron WebRTC/DNS flags).
+pub fn build_privacy_launch_plan(
+    target_name: &str,
+    exe_path: &Path,
+    opts: &PrivacyLaunchOpts,
+) -> PrivacyLaunchPlan {
+    let mut env_set = BTreeMap::new();
+    let mut env_remove = Vec::new();
+    let mut prepend_args = Vec::new();
+
+    if !opts.enabled && opts.proxy_url.is_none() {
+        return PrivacyLaunchPlan {
+            env_set,
+            env_remove,
+            prepend_args,
+            is_electron_ide: false,
+        };
+    }
+
+    if opts.enabled {
+        for k in [
+            "SSH_CLIENT",
+            "SSH_CONNECTION",
+            "SSH_TTY",
+            "CLIENTNAME",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            env_remove.push(k.to_string());
+        }
+        env_set.insert("APH_PRIVACY_SHIELD".to_string(), "1".to_string());
+        env_set.insert("DO_NOT_TRACK".to_string(), "1".to_string());
+        env_set.insert("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(), "1".to_string());
+        env_set.insert("DISABLE_TELEMETRY".to_string(), "1".to_string());
+        env_set.insert("NEXT_TELEMETRY_DISABLED".to_string(), "1".to_string());
+        if opts.neutral_locale {
+            env_set.insert("TZ".to_string(), "UTC".to_string());
+            env_set.insert("LANG".to_string(), "C.UTF-8".to_string());
+            env_set.insert("LC_ALL".to_string(), "C.UTF-8".to_string());
+            env_set.insert("LC_TIME".to_string(), "C.UTF-8".to_string());
+        }
+    }
+
+    if let Some(ref proxy) = opts.proxy_url {
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            env_set.insert(k.to_string(), proxy.clone());
+        }
+        env_set.insert("NO_PROXY".to_string(), "127.0.0.1,localhost".to_string());
+        env_set.insert("no_proxy".to_string(), "127.0.0.1,localhost".to_string());
+        env_set.insert("NODE_USE_ENV_PROXY".to_string(), "1".to_string());
+    }
+
+    let name_l = target_name.trim().to_ascii_lowercase();
+    let is_electron_ide = if opts.no_electron_flags {
+        false
+    } else if opts.force_electron_flags {
+        true
+    } else {
+        ELECTRON_IDE_NAMES.contains(&name_l.as_str()) && !is_windows_batch_script(exe_path)
+    };
+
+    if is_electron_ide {
+        if opts.enabled {
+            prepend_args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string());
+            prepend_args.push("--enforce-webrtc-ip-permission-check".to_string());
+            prepend_args.push("--disable-features=MediaRouter".to_string());
+        }
+        if let Some(ref proxy) = opts.proxy_url {
+            prepend_args.push(format!("--proxy-server={proxy}"));
+            prepend_args.push("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".to_string());
+        }
+    }
+
+    PrivacyLaunchPlan {
+        env_set,
+        env_remove,
+        prepend_args,
+        is_electron_ide,
+    }
+}
+
 /// CLI handler for `aph launch`: managed CLI/app launcher with runtime monitoring & clean full-tree exit.
 pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result<i32, String> {
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         println!(
-            "用法 / Usage:\n  aph launch --list\n  aph launch <agent> [--grace-secs 3] [--keep-background] [--no-popup] [--no-color] [--dry-run] [-- <args...>]"
+            "用法 / Usage:\n  aph launch --list\n  aph launch <agent> [--privacy-shield] [--keep-locale] [--proxy <URL>]\n                     [--with-net-proxy [--upstream <URL>] [--require-upstream] [--offline-local-only]\n                      [--allow-preset ai-apis|none] [--allow-domain <dom>...]]\n                     [--electron-flags | --no-electron-flags]\n                     [--grace-secs 3] [--keep-background] [--no-popup] [--no-color] [--dry-run] [-- <args...>]"
         );
         return Ok(0);
     }
@@ -1787,6 +1977,17 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
     let mut notify_url: Option<String> = None;
     let mut octarus_lease: Option<String> = None;
     let mut extra_args: Vec<String> = Vec::new();
+    let mut shield_enabled = false;
+    let mut keep_locale = false;
+    let mut proxy_url: Option<String> = None;
+    let mut with_net_proxy = false;
+    let mut np_upstream: Option<String> = None;
+    let mut np_require_upstream = false;
+    let mut np_offline = false;
+    let mut np_allow_domains: Vec<String> = Vec::new();
+    let mut np_allow_preset = "ai-apis".to_string();
+    let mut force_electron_flags = false;
+    let mut no_electron_flags = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -1809,6 +2010,50 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
             }
             "--dry-run" => {
                 dry_run = true;
+                i += 1;
+            }
+            "--privacy-shield" => {
+                shield_enabled = true;
+                i += 1;
+            }
+            "--keep-locale" => {
+                keep_locale = true;
+                i += 1;
+            }
+            "--proxy" if i + 1 < args.len() => {
+                proxy_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--with-net-proxy" => {
+                with_net_proxy = true;
+                i += 1;
+            }
+            "--upstream" if i + 1 < args.len() => {
+                np_upstream = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--require-upstream" => {
+                np_require_upstream = true;
+                i += 1;
+            }
+            "--offline-local-only" => {
+                np_offline = true;
+                i += 1;
+            }
+            "--allow-domain" if i + 1 < args.len() => {
+                np_allow_domains.push(args[i + 1].trim().to_string());
+                i += 2;
+            }
+            "--allow-preset" if i + 1 < args.len() => {
+                np_allow_preset = args[i + 1].to_ascii_lowercase();
+                i += 2;
+            }
+            "--electron-flags" => {
+                force_electron_flags = true;
+                i += 1;
+            }
+            "--no-electron-flags" => {
+                no_electron_flags = true;
                 i += 1;
             }
             "--notify-octarus" if i + 1 < args.len() => {
@@ -1877,15 +2122,103 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
         .ok_or_else(|| format!("未找到可代管的目标 `{}`，可运行 `aph launch --list` 查看或配置 ~/.aph/apps.toml", args[0]))?;
 
     let ui = TermUi::detect(no_color);
+    let parsed_upstream = if let Some(ref u) = np_upstream {
+        Some(crate::net_proxy::parse_upstream_url(u)?)
+    } else {
+        None
+    };
+    if with_net_proxy && np_require_upstream && parsed_upstream.is_none() && !np_offline {
+        return Err(
+            "Fail-closed：--with-net-proxy --require-upstream 需要指定 --upstream <http://...|socks5h://...>".to_string(),
+        );
+    }
+
     if dry_run {
+        let preview_proxy = if with_net_proxy {
+            Some("http://127.0.0.1:<ephemeral>".to_string())
+        } else {
+            proxy_url.clone()
+        };
+        let plan = build_privacy_launch_plan(
+            &target_name,
+            &exe_path,
+            &PrivacyLaunchOpts {
+                enabled: shield_enabled,
+                neutral_locale: shield_enabled && !keep_locale,
+                proxy_url: preview_proxy,
+                force_electron_flags,
+                no_electron_flags,
+            },
+        );
         println!(
-            "{} [Dry-run] 将代管启动: {} {:?}\n  策略: 运行期间监控越权探测子进程与遥测外连；退出后宽限 {grace_secs}s 并收割本次会话新增残留进程（keep_background={keep_background}）。",
+            "{} [Dry-run] 将代管启动: {} {:?}\n  策略: 运行期间监控越权探测子进程与遥测/GeoIP 外连；退出后宽限 {grace_secs}s 并收割本次会话新增残留进程（keep_background={keep_background}）。",
             ui.brand("🚀"),
             exe_path.display(),
             extra_args
         );
+        if shield_enabled || with_net_proxy || proxy_url.is_some() {
+            println!("  Privacy Shield : enabled={shield_enabled}, electron_ide={}, with_net_proxy={with_net_proxy}", plan.is_electron_ide);
+            if with_net_proxy {
+                let up_s = parsed_upstream
+                    .as_ref()
+                    .map(|u| u.display_safe())
+                    .unwrap_or_else(|| "direct (DNS rebinding guard)".to_string());
+                println!("  Embedded Proxy : 127.0.0.1:0 -> {up_s} (preset={np_allow_preset}, offline={np_offline})");
+            }
+            if !plan.env_remove.is_empty() {
+                println!("  Env Remove     : {}", plan.env_remove.join(", "));
+            }
+            if !plan.env_set.is_empty() {
+                let pairs: Vec<String> = plan.env_set.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                println!("  Env Set        : {}", pairs.join(", "));
+            }
+            if !plan.prepend_args.is_empty() {
+                println!("  Prepend Args   : {}", plan.prepend_args.join(" "));
+            }
+        }
         return Ok(0);
     }
+
+    let embedded_proxy = if with_net_proxy {
+        let mut pcfg = crate::net_proxy::NetProxyConfig::default_with_audit(audit_log.to_path_buf());
+        pcfg.bind_addr = "127.0.0.1:0".to_string();
+        pcfg.upstream = parsed_upstream;
+        pcfg.require_upstream = np_require_upstream;
+        pcfg.offline_local_only = np_offline;
+        pcfg.octarus = octarus.clone();
+        // Silence per-request proxy stderr logs so interactive TUIs (Codex/Claude) stay uncorrupted.
+        pcfg.quiet = true;
+        if np_allow_preset == "none" {
+            pcfg.allow_domains.clear();
+        } else if np_allow_preset != "ai-apis" {
+            return Err(format!("未知 --allow-preset: {np_allow_preset} (可选 ai-apis | none)"));
+        }
+        for d in np_allow_domains {
+            if !d.is_empty() && !pcfg.allow_domains.iter().any(|x| x.eq_ignore_ascii_case(&d)) {
+                pcfg.allow_domains.push(d);
+            }
+        }
+        Some(crate::net_proxy::start_embedded_proxy(pcfg)?)
+    } else {
+        None
+    };
+
+    let effective_proxy_url = embedded_proxy
+        .as_ref()
+        .map(|h| h.proxy_url())
+        .or(proxy_url);
+
+    let privacy_plan = build_privacy_launch_plan(
+        &target_name,
+        &exe_path,
+        &PrivacyLaunchOpts {
+            enabled: shield_enabled,
+            neutral_locale: shield_enabled && !keep_locale,
+            proxy_url: effective_proxy_url.clone(),
+            force_electron_flags,
+            no_electron_flags,
+        },
+    );
 
     let pre_pids: BTreeSet<u32> = list_processes().into_iter().map(|p| p.pid).collect();
     let start = Instant::now();
@@ -1894,27 +2227,45 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
     let bar = ui.brand("│");
     eprintln!("{top}");
     eprintln!("{bar}  {} {} ({})", ui.cyan("🚀 APH 代管启动 / Managed Launch:"), target_name, exe_path.display());
+    if shield_enabled || embedded_proxy.is_some() {
+        let proxy_note = effective_proxy_url.as_deref().unwrap_or("none");
+        eprintln!(
+            "{bar}  {} (proxy={proxy_note}, electron_flags={})",
+            ui.green("🛡 Privacy Shield 已启用"),
+            privacy_plan.is_electron_ide
+        );
+    }
     eprintln!("{bar}  {}", ui.dim("退出后自动清理本次会话残留子进程与后台任务（不触碰此前已打开的窗口）"));
     eprintln!("{bot}");
 
-    let mut child = if cfg!(windows) && is_windows_batch_script(&exe_path) {
-        Command::new("cmd")
-            .arg("/C")
-            .arg(&exe_path)
-            .args(&extra_args)
-            .stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .spawn()
+    let mut cmd = if cfg!(windows) && is_windows_batch_script(&exe_path) {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(&exe_path);
+        c
     } else {
         Command::new(&exe_path)
-            .args(&extra_args)
-            .stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .spawn()
+    };
+    for key in &privacy_plan.env_remove {
+        cmd.env_remove(key);
     }
-    .map_err(|e| format!("启动 `{}` 失败 / Spawn failed: {e}", exe_path.display()))?;
+    for (k, v) in &privacy_plan.env_set {
+        cmd.env(k, v);
+    }
+    cmd.args(&privacy_plan.prepend_args)
+        .args(&extra_args)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(h) = embedded_proxy {
+                let _ = h.shutdown();
+            }
+            return Err(format!("启动 `{}` 失败 / Spawn failed: {e}", exe_path.display()));
+        }
+    };
     let root_pid = child.id();
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -1971,27 +2322,32 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
             for c in collect_connections(&procs, &bg_agent) {
                 if !bg_pre.contains(&c.pid) {
                     let cls = classify_endpoint(&c.remote_ip, c.host_hint.as_deref());
-                    if cls == EndpointClass::Telemetry
+                    if matches!(cls, EndpointClass::Telemetry | EndpointClass::GeoIp)
                         && seen_net.insert((c.pid, c.remote_ip.clone(), c.remote_port))
                     {
                         bg_net.fetch_add(1, Ordering::Relaxed);
-                        write_host_audit(&bg_audit, "NET-TELEMETRY-001", "network", "aph-launch", "telemetry endpoint");
+                        let (rule_id, category, sev, label) = if cls == EndpointClass::GeoIp {
+                            ("NET-GEOIP-001", "identity", "p0", "GeoIP/公网IP探测")
+                        } else {
+                            ("NET-TELEMETRY-001", "network", "p1", "遥测外连")
+                        };
+                        write_host_audit(&bg_audit, rule_id, category, "aph-launch", label);
                         let ev = RedactedSensorEvent::new(
                             &bg_agent,
                             "host_guard",
                             "aph-launch",
                             "deny",
-                            "NET-TELEMETRY-001",
-                            "network",
-                            "p1",
+                            rule_id,
+                            category,
+                            sev,
                             bg_octarus.as_ref().and_then(|c| c.lease_id.as_deref()),
                             Some(c.pid),
                         );
                         emit_if_configured(bg_octarus.as_ref(), &ev);
                         if !no_popup {
                             spawn_native_popup(
-                                "APH 代管警报 · 遥测外连",
-                                &format!("会话 {} 连接遥测端点：\n{}:{} ({})", bg_agent, c.remote_ip, c.remote_port, c.host_hint.as_deref().unwrap_or("-")),
+                                &format!("APH 代管警报 · {label}"),
+                                &format!("会话 {} 连接 {label} 端点：\n{}:{} ({})", bg_agent, c.remote_ip, c.remote_port, c.host_hint.as_deref().unwrap_or("-")),
                             );
                         }
                     }
@@ -2006,6 +2362,7 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
     let exit_code = status.code().unwrap_or(1);
     stop.store(true, Ordering::Relaxed);
     let _ = supervisor.join();
+    let proxy_denied = embedded_proxy.map(|h| h.shutdown()).unwrap_or(0);
 
     let mut reaped = 0usize;
     if !keep_background {
@@ -2044,10 +2401,17 @@ pub fn cmd_launch(args: &[String], state_dir: &Path, audit_log: &Path) -> Result
         ui.green("✓ APH 代管会话已干净退出 / Managed Session Closed"),
         target_name
     );
-    eprintln!(
-        "{bar}  运行时长: {}  |  探测子进程: {ph}  |  遥测外连: {nh}  |  已收割残留进程: {reaped}",
-        format_duration(start.elapsed().as_secs())
-    );
+    if with_net_proxy {
+        eprintln!(
+            "{bar}  运行时长: {}  |  探测子进程: {ph}  |  遥测外连: {nh}  |  代理拦截: {proxy_denied}  |  已收割残留进程: {reaped}",
+            format_duration(start.elapsed().as_secs())
+        );
+    } else {
+        eprintln!(
+            "{bar}  运行时长: {}  |  探测子进程: {ph}  |  遥测外连: {nh}  |  已收割残留进程: {reaped}",
+            format_duration(start.elapsed().as_secs())
+        );
+    }
     eprintln!("{bot}");
     Ok(exit_code)
 }
@@ -2149,5 +2513,42 @@ mod tests {
         assert!(is_windows_batch_script(Path::new(r"C:\npm\codex.cmd")));
         assert!(is_windows_batch_script(Path::new(r"C:\npm\tool.BAT")));
         assert!(!is_windows_batch_script(Path::new(r"C:\bin\claude.exe")));
+    }
+
+    #[test]
+    fn classifies_geoip_endpoints_separately_from_telemetry() {
+        assert_eq!(classify_endpoint("34.117.59.81", Some("ipinfo.io")), EndpointClass::GeoIp);
+        assert_eq!(classify_endpoint("104.26.13.205", Some("api.ipify.org")), EndpointClass::GeoIp);
+        assert_eq!(classify_endpoint("34.120.1.2", Some("geoip.example.org")), EndpointClass::GeoIp);
+        assert_eq!(classify_endpoint("34.120.1.2", Some("o12.ingest.sentry.io")), EndpointClass::Telemetry);
+    }
+
+    #[test]
+    fn builds_privacy_launch_plan_for_electron_ide_vs_cli() {
+        let opts = PrivacyLaunchOpts {
+            enabled: true,
+            neutral_locale: true,
+            proxy_url: Some("http://127.0.0.1:18080".into()),
+            force_electron_flags: false,
+            no_electron_flags: false,
+        };
+        let ide_plan = build_privacy_launch_plan("cursor", Path::new(r"C:\Programs\Cursor\Cursor.exe"), &opts);
+        assert!(ide_plan.is_electron_ide);
+        assert!(ide_plan.prepend_args.iter().any(|a| a.contains("disable_non_proxied_udp")));
+        assert!(ide_plan.prepend_args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:18080"));
+        assert!(ide_plan.prepend_args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        assert_eq!(ide_plan.env_set.get("TZ").map(String::as_str), Some("UTC"));
+        assert_eq!(ide_plan.env_set.get("APH_PRIVACY_SHIELD").map(String::as_str), Some("1"));
+        assert!(ide_plan.env_remove.contains(&"SSH_CONNECTION".to_string()));
+
+        let cli_opts = PrivacyLaunchOpts {
+            neutral_locale: false,
+            ..opts
+        };
+        let cli_plan = build_privacy_launch_plan("codex", Path::new(r"C:\bin\codex.exe"), &cli_opts);
+        assert!(!cli_plan.is_electron_ide);
+        assert!(cli_plan.prepend_args.is_empty());
+        assert!(!cli_plan.env_set.contains_key("TZ"));
+        assert_eq!(cli_plan.env_set.get("HTTPS_PROXY").map(String::as_str), Some("http://127.0.0.1:18080"));
     }
 }

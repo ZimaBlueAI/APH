@@ -66,12 +66,28 @@ fn current_os_name() -> &'static str {
 
 /// Generate a Windows Sandbox (.wsb) XML exposing ONLY workspace (RW) and explicit RO dirs.
 pub fn build_windows_wsb(workspace: &Path, ro_dirs: &[PathBuf], offline: bool) -> String {
+    build_windows_wsb_with_opts(workspace, ro_dirs, offline, false)
+}
+
+/// Generate a Windows Sandbox (.wsb) XML with optional `--privacy-shield` device & client hardening.
+pub fn build_windows_wsb_with_opts(
+    workspace: &Path,
+    ro_dirs: &[PathBuf],
+    offline: bool,
+    privacy_shield: bool,
+) -> String {
     let mut xml = String::from("<Configuration>\n  <VGpu>Disable</VGpu>\n");
     xml.push_str(&format!(
         "  <Networking>{}</Networking>\n",
         if offline { "Disable" } else { "Default" }
     ));
     xml.push_str("  <ClipboardRedirection>Disable</ClipboardRedirection>\n");
+    if privacy_shield {
+        xml.push_str("  <AudioInput>Disable</AudioInput>\n");
+        xml.push_str("  <VideoInput>Disable</VideoInput>\n");
+        xml.push_str("  <PrinterRedirection>Disable</PrinterRedirection>\n");
+        xml.push_str("  <ProtectedClient>Enable</ProtectedClient>\n");
+    }
     xml.push_str("  <MappedFolders>\n");
     xml.push_str(&format!(
         "    <MappedFolder>\n      <HostFolder>{}</HostFolder>\n      <SandboxFolder>C:\\workspace</SandboxFolder>\n      <ReadOnly>false</ReadOnly>\n    </MappedFolder>\n",
@@ -94,6 +110,18 @@ pub fn build_linux_bwrap_args(
     offline: bool,
     cmd: &[String],
 ) -> Vec<String> {
+    build_linux_bwrap_args_with_opts(workspace, ro_dirs, offline, false, None, cmd)
+}
+
+/// Generate Linux Bubblewrap (`bwrap`) args with optional privacy shield & loopback proxy env vars.
+pub fn build_linux_bwrap_args_with_opts(
+    workspace: &Path,
+    ro_dirs: &[PathBuf],
+    offline: bool,
+    privacy_shield: bool,
+    proxy_port: Option<u16>,
+    cmd: &[String],
+) -> Vec<String> {
     let home = env::var("HOME").unwrap_or_else(|_| "/home/user".to_string());
     let ws = workspace.display().to_string();
     let mut args = vec![
@@ -111,6 +139,23 @@ pub fn build_linux_bwrap_args(
         args.push(s.clone());
         args.push(s);
     }
+    if privacy_shield {
+        args.extend([
+            "--unshare-uts".into(),
+            "--hostname".into(), "aph-sandbox".into(),
+            "--tmpfs".into(), "/run/dbus".into(),
+            "--setenv".into(), "TZ".into(), "UTC".into(),
+            "--setenv".into(), "LANG".into(), "C.UTF-8".into(),
+            "--setenv".into(), "APH_PRIVACY_SHIELD".into(), "1".into(),
+        ]);
+    }
+    if let Some(port) = proxy_port {
+        let url = format!("http://127.0.0.1:{port}");
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            args.extend(["--setenv".into(), k.into(), url.clone()]);
+        }
+        args.extend(["--setenv".into(), "NO_PROXY".into(), "127.0.0.1,localhost".into()]);
+    }
     if offline {
         args.push("--unshare-net".into());
     }
@@ -122,6 +167,15 @@ pub fn build_linux_bwrap_args(
 
 /// Generate macOS Seatbelt (`.sb`) profile denying reads to sensitive home directories.
 pub fn build_macos_seatbelt(offline: bool) -> String {
+    build_macos_seatbelt_with_opts(offline, false, None)
+}
+
+/// Generate macOS Seatbelt (`.sb`) profile with optional location/Wi-Fi lock & proxy-only egress.
+pub fn build_macos_seatbelt_with_opts(
+    offline: bool,
+    privacy_shield: bool,
+    proxy_port: Option<u16>,
+) -> String {
     let home = env::var("HOME").unwrap_or_else(|_| "/Users/user".to_string());
     let mut sb = String::from("(version 1)\n(allow default)\n");
     for rel in [
@@ -137,8 +191,21 @@ pub fn build_macos_seatbelt(offline: bool) -> String {
             "(deny file-read* (subpath \"{home}/{rel}\"))\n"
         ));
     }
+    if privacy_shield {
+        sb.push_str(
+            "(deny mach-lookup\n  (global-name \"com.apple.locationd\")\n  (global-name \"com.apple.CoreLocation.agent\")\n  (global-name \"com.apple.airportd\"))\n",
+        );
+        sb.push_str(
+            "(deny file-read* (literal \"/Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist\"))\n",
+        );
+    }
     if offline {
         sb.push_str("(deny network*)\n");
+    } else if let Some(port) = proxy_port {
+        sb.push_str("(deny network-outbound)\n");
+        sb.push_str(&format!(
+            "(allow network-outbound (remote ip \"localhost:{port}\"))\n"
+        ));
     }
     sb
 }
@@ -286,7 +353,7 @@ pub fn cmd_sandbox(args: &[String], state_dir: &Path, audit_log: &Path) -> Resul
         "audit-check" => cmd_audit_check(&args[1..], audit_log),
         "--help" | "-h" | "help" => {
             println!(
-                "用法 / Usage:\n  aph sandbox plan [--workspace DIR] [--ro DIR] [--offline] [--os windows|macos|linux] [--emit-wsb FILE] [-- <cmd>]\n  aph sandbox run  [--workspace DIR] [--ro DIR] [--offline] [--apply] -- <cmd>\n  aph sandbox audit-setup [--protect DIR...] [--os windows|macos|linux]\n  aph sandbox audit-check [--from-file LOG | --live] [--protect KEYWORD...] [--agent all|<name>] [--popup]"
+                "用法 / Usage:\n  aph sandbox plan [--workspace DIR] [--ro DIR] [--offline] [--privacy-shield] [--proxy-port PORT] [--os windows|macos|linux] [--emit-wsb FILE] [-- <cmd>]\n  aph sandbox run  [--workspace DIR] [--ro DIR] [--offline] [--privacy-shield] [--proxy-port PORT] [--apply] -- <cmd>\n  aph sandbox audit-setup [--protect DIR...] [--os windows|macos|linux]\n  aph sandbox audit-check [--from-file LOG | --live] [--protect KEYWORD...] [--agent all|<name>] [--popup]"
             );
             Ok(())
         }
@@ -298,6 +365,8 @@ fn cmd_sandbox_plan_or_run(is_run: bool, args: &[String], state_dir: &Path) -> R
     let mut workspace = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut ro_dirs: Vec<PathBuf> = Vec::new();
     let mut offline = false;
+    let mut privacy_shield = false;
+    let mut proxy_port: Option<u16> = None;
     let mut os_override = current_os_name().to_string();
     let mut emit_wsb: Option<PathBuf> = None;
     let mut apply = false;
@@ -317,6 +386,19 @@ fn cmd_sandbox_plan_or_run(is_run: bool, args: &[String], state_dir: &Path) -> R
             "--offline" => {
                 offline = true;
                 i += 1;
+            }
+            "--privacy-shield" => {
+                privacy_shield = true;
+                i += 1;
+            }
+            "--proxy-port" if i + 1 < args.len() => {
+                let p = args[i + 1]
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&v| v > 0)
+                    .ok_or_else(|| "无效 --proxy-port".to_string())?;
+                proxy_port = Some(p);
+                i += 2;
             }
             "--os" if i + 1 < args.len() => {
                 os_override = args[i + 1].to_ascii_lowercase();
@@ -341,7 +423,7 @@ fn cmd_sandbox_plan_or_run(is_run: bool, args: &[String], state_dir: &Path) -> R
     let ui = TermUi::detect(false);
     match os_override.as_str() {
         "windows" => {
-            let xml = build_windows_wsb(&workspace, &ro_dirs, offline);
+            let xml = build_windows_wsb_with_opts(&workspace, &ro_dirs, offline, privacy_shield);
             if let Some(ref out_file) = emit_wsb {
                 fs::write(out_file, &xml)
                     .map_err(|e| format!("写入 .wsb 失败 / Failed writing {}: {e}", out_file.display()))?;
@@ -361,7 +443,14 @@ fn cmd_sandbox_plan_or_run(is_run: bool, args: &[String], state_dir: &Path) -> R
             } else {
                 cmd_args
             };
-            let bwrap_args = build_linux_bwrap_args(&workspace, &ro_dirs, offline, &run_cmd);
+            let bwrap_args = build_linux_bwrap_args_with_opts(
+                &workspace,
+                &ro_dirs,
+                offline,
+                privacy_shield,
+                proxy_port,
+                &run_cmd,
+            );
             println!("{} Linux Bubblewrap (bwrap) 隔离命令:", ui.brand("🧱"));
             println!("  bwrap {}", bwrap_args.join(" "));
             if is_run && apply {
@@ -376,7 +465,7 @@ fn cmd_sandbox_plan_or_run(is_run: bool, args: &[String], state_dir: &Path) -> R
             Ok(())
         }
         "macos" => {
-            let sb = build_macos_seatbelt(offline);
+            let sb = build_macos_seatbelt_with_opts(offline, privacy_shield, proxy_port);
             if is_run && apply {
                 let dir = state_dir.join("sandboxes");
                 fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败: {e}"))?;
@@ -649,5 +738,31 @@ type=PATH msg=audit(1798500000.123:42): item=0 name=\"/home/u/.ssh/id_ed25519\" 
         assert_eq!(levs.len(), 1);
         assert_eq!(levs[0].pid, "888");
         assert!(levs[0].object_path.contains("id_ed25519"));
+    }
+
+    #[test]
+    fn generates_privacy_shield_and_proxy_port_sandbox_configs() {
+        let wsb = build_windows_wsb_with_opts(Path::new(r"C:\ws"), &[], false, true);
+        assert!(wsb.contains("<AudioInput>Disable</AudioInput>"));
+        assert!(wsb.contains("<VideoInput>Disable</VideoInput>"));
+        assert!(wsb.contains("<ProtectedClient>Enable</ProtectedClient>"));
+
+        let bw = build_linux_bwrap_args_with_opts(
+            Path::new("/tmp/ws"),
+            &[],
+            false,
+            true,
+            Some(18080),
+            &["codex".into()],
+        );
+        assert!(bw.contains(&"--unshare-uts".to_string()));
+        assert!(bw.contains(&"/run/dbus".to_string()));
+        assert!(bw.contains(&"http://127.0.0.1:18080".to_string()));
+
+        let sb = build_macos_seatbelt_with_opts(false, true, Some(18080));
+        assert!(sb.contains("com.apple.locationd"));
+        assert!(sb.contains("com.apple.airportd"));
+        assert!(sb.contains("(deny network-outbound)"));
+        assert!(sb.contains("(allow network-outbound (remote ip \"localhost:18080\"))"));
     }
 }
